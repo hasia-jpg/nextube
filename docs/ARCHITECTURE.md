@@ -23,7 +23,7 @@ Requirements are in [PRD.md](PRD.md). This document describes how to build them.
 ## 3. System overview
 
 ```
- Browser (Next.js app, Tailwind, shadcn/ui)
+ Browser (React + Vite SPA, Tailwind 4, shadcn/ui)
     |  HTTPS: REST + SSE (live progress)
     v
  API service (FastAPI)  <---->  PostgreSQL (users, jobs, items, files, transcripts, code)
@@ -45,7 +45,7 @@ Requirements are in [PRD.md](PRD.md). This document describes how to build them.
 
 | Component | Responsibility |
 |---|---|
-| Web app | UI, forms, library, queue, transcript viewer, theme, auth screens; subscribes to job events over SSE |
+| Web app (`apps/web`) | UI, forms, library, queue, transcript viewer, theme, auth screens; subscribes to job events over SSE. A static single-page app served from a CDN or the reverse proxy |
 | API service | Authentication, URL inspection, job creation and control, library queries, signed URL generation, quotas and rate limits |
 | Queue (Redis) | Job queues per worker pool, retry scheduling, pub/sub for progress events |
 | media-worker | Runs the downloader and converter; writes files to object storage; reports progress |
@@ -59,7 +59,7 @@ Requirements are in [PRD.md](PRD.md). This document describes how to build them.
 
 | Layer | Choice | Reason |
 |---|---|---|
-| Frontend | Next.js (React, TypeScript), Tailwind CSS, shadcn/ui, TanStack Query | Fast to build from Figma, good table and form components |
+| Frontend | React 19 + Vite SPA (TypeScript), Tailwind CSS 4, shadcn/ui on Base UI, lucide-react; React Router and TanStack Query to be added | Delivered from Figma Make as `apps/web`; see [FRONTEND.md](FRONTEND.md) |
 | API | FastAPI (Python) | Same language as all existing tools; async; typed models |
 | Queue | Redis with arq or Celery | Simple, reliable, supports retries and priorities |
 | Database | PostgreSQL | Relational data plus full-text search for transcripts |
@@ -114,6 +114,7 @@ The existing pytest suites move into the package and keep running in CI, includi
 
 | Method and path | Purpose |
 |---|---|
+| `POST /api/auth/signup`, `login`, `logout`; `GET /api/auth/me` | Email accounts and session (OAuth later) |
 | `POST /api/inspect` | Resolve a URL and return a preview and item list |
 | `POST /api/jobs` | Create a job (type, url, options, selected items) |
 | `GET /api/jobs`, `GET /api/jobs/{id}` | List jobs; job detail with per-item status |
@@ -127,6 +128,7 @@ The existing pytest suites move into the package and keep running in CI, includi
 | `GET /api/search/transcripts?q=` | Full-text search (P1) |
 | `GET /api/code/{video_id}` | Extracted snippets and linked resources |
 | `POST /api/cookies`, `DELETE /api/cookies` | Upload or remove cookies |
+| `GET /api/history` | Finished jobs for the History screen |
 | `GET /api/system/status` | yt-dlp and ffmpeg versions, queue health |
 
 ## 10. Storage and layout

@@ -2,6 +2,8 @@
 
 Paste the block below into Figma.
 
+> Note: this is the original brief. The delivered design chose a warm "Lamplit Library" palette (amber accent) and Manrope / Space Grotesk fonts instead of the cyan and Inter described here. The delivered design is the source of truth; see [FRONTEND.md](FRONTEND.md).
+
 ```
 Design Nextube, a dark, developer-focused web app for learners to download YouTube videos, playlists and channels, fetch transcripts and subtitles, extract code from descriptions and pinned comments, and convert media. It is a website, desktop-first (1440px), with responsive tablet (834px) and mobile (390px) versions, and a dark theme (default) plus a light theme toggle.
 

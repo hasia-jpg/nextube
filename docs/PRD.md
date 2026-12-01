@@ -135,7 +135,7 @@ Priority: **P0** = launch, **P1** = soon after launch, **P2** = later.
 
 ## 7. Experience summary
 
-Dark and developer-focused, with a code-editor feel. Cyan is the primary accent, violet the secondary, and there is a light theme toggle. Inter is used for UI and JetBrains Mono for code, timestamps and logs. Navigation is a left sidebar (Dashboard, Download, Transcripts, Code Extractor, Convert, Library, Queue, History, Settings) that becomes icons on tablet and a bottom bar on mobile. A global top-bar field accepts any YouTube link and routes it to the right module. The screen-by-screen design brief is in [FIGMA_PROMPT.md](FIGMA_PROMPT.md).
+Dark by default with a light theme toggle, developer-focused with a code-editor feel. The delivered design uses a warm "Lamplit Library" palette: espresso backgrounds, parchment text, an amber accent and a soft teal secondary. Manrope is used for UI, Space Grotesk for headings and JetBrains Mono for code, timestamps and logs. Navigation is a left sidebar (Dashboard, Download, Transcripts, Code Extractor, Convert, Library, Queue, History, Settings) that becomes a bottom bar on mobile. A global top-bar field accepts any YouTube link and routes it to the right module. Details and tokens are in [FRONTEND.md](FRONTEND.md); the original design brief is in [FIGMA_PROMPT.md](FIGMA_PROMPT.md).
 
 ## 8. Success metrics
 
