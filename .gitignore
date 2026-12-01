@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Node
+node_modules/
+.next/
+dist/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+cookies.txt
+*cookies*.txt
+*.pem
+
+# Downloads and generated media
+downloads/
+transcripts/
+java_from_videos/
+*.mp4
+*.mkv
+*.webm
+*.mp3
+*.m4a
+*.part
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
