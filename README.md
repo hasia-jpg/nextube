@@ -21,16 +21,19 @@ Status: planning complete, frontend prototype added (mock data, no backend yet).
 - youtube-java-extractor (code from descriptions and pinned comments)
 - watch-skill (optional, Beta: find code on screen with OCR)
 
-## Planned structure
+## Project structure
+
+The frontend lives in the repository root; the backend will be added alongside it.
 
 ```
 nextube/
-  docs/                 product and design documents
-  apps/web/             React + Vite frontend (present)
-  apps/api/             FastAPI service
-  packages/core/        nextube_core: downloader, transcripts, code_extractor, events
-  workers/              media, light and OCR worker images
-  infra/                docker compose, deployment files
+  src/                  React + Vite frontend (present)
+  public/               static assets
+  index.html, package.json, vite.config.ts, tsconfig.json
+  .figma/               Figma Make scripts (keep committed)
+  docs/                 product, architecture and frontend documents
+  server/               planned: FastAPI API, workers and nextube_core
+  infra/                planned: docker compose and deployment files
 ```
 
 ## Run the frontend
@@ -38,7 +41,6 @@ nextube/
 Requires Node 22 and pnpm 10.
 
 ```bash
-cd apps/web
 pnpm install
 pnpm dev        # http://localhost:8443 (set PORT=5173 to change)
 pnpm build

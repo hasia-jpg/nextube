@@ -45,7 +45,7 @@ Requirements are in [PRD.md](PRD.md). This document describes how to build them.
 
 | Component | Responsibility |
 |---|---|
-| Web app (`apps/web`) | UI, forms, library, queue, transcript viewer, theme, auth screens; subscribes to job events over SSE. A static single-page app served from a CDN or the reverse proxy |
+| Web app (repo root, `src/`) | UI, forms, library, queue, transcript viewer, theme, auth screens; subscribes to job events over SSE. A static single-page app served from a CDN or the reverse proxy |
 | API service | Authentication, URL inspection, job creation and control, library queries, signed URL generation, quotas and rate limits |
 | Queue (Redis) | Job queues per worker pool, retry scheduling, pub/sub for progress events |
 | media-worker | Runs the downloader and converter; writes files to object storage; reports progress |
@@ -59,7 +59,7 @@ Requirements are in [PRD.md](PRD.md). This document describes how to build them.
 
 | Layer | Choice | Reason |
 |---|---|---|
-| Frontend | React 19 + Vite SPA (TypeScript), Tailwind CSS 4, shadcn/ui on Base UI, lucide-react; React Router and TanStack Query to be added | Delivered from Figma Make as `apps/web`; see [FRONTEND.md](FRONTEND.md) |
+| Frontend | React 19 + Vite SPA (TypeScript), Tailwind CSS 4, shadcn/ui on Base UI, lucide-react; React Router and TanStack Query to be added | Delivered from Figma Make into the repo root; see [FRONTEND.md](FRONTEND.md) |
 | API | FastAPI (Python) | Same language as all existing tools; async; typed models |
 | Queue | Redis with arq or Celery | Simple, reliable, supports retries and priorities |
 | Database | PostgreSQL | Relational data plus full-text search for transcripts |

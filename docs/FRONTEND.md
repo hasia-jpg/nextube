@@ -1,6 +1,6 @@
 # Nextube: Frontend
 
-Version 0.1 · The frontend lives in `apps/web`. It was generated in Figma Make and is currently a **clickable prototype on mock data**: there is no backend, and all downloads, transcripts and progress are simulated.
+Version 0.1 · The frontend lives in the repository root (`src/`). It was generated in Figma Make and is currently a **clickable prototype on mock data**: there is no backend, and all downloads, transcripts and progress are simulated.
 
 ## 1. Stack
 
@@ -17,7 +17,6 @@ Version 0.1 · The frontend lives in `apps/web`. It was generated in Figma Make 
 ## 2. Run it
 
 ```bash
-cd apps/web
 pnpm install
 pnpm dev        # http://localhost:8443  (the port is fixed; set PORT=5173 to change it)
 pnpm build      # output in dist/
@@ -28,7 +27,7 @@ Static checks done on the upload: every relative import resolves and every impor
 ## 3. Project layout
 
 ```
-apps/web/
+nextube/
   src/
     App.tsx                 app state, route switch, toasts, simulated job progress
     types/nextube.ts        shared types (NavRoute, QueueJob, LibraryItem, ...)
@@ -106,15 +105,25 @@ Suggested order of work:
 4. Add a dev proxy in `vite.config.ts` (`server.proxy['/api']` to the FastAPI port) so the app and API share an origin.
 5. Wire auth first, then inspect and download, then the rest.
 
-## 7. Issues to resolve before connecting
+## 7. Changes made so it fits a website
 
-1. **Copy that describes a desktop app.** The design reads as a local tool, but Nextube is a website where files and cookies live on the server. Change:
-   - Settings, cookies privacy note: it says cookies are "stored strictly on your local machine" and that Nextube "never uploads" them. In the web product cookies are uploaded, encrypted at rest and used only for your jobs. Suggested text: "Your cookies.txt is encrypted, used only to run your own downloads, never logged, and you can delete it at any time. Cookies give access to a YouTube account, so consider a secondary account."
-   - Library storage meter: "Local Storage" and "~/NexTube/" should say account storage, with the real quota and retention (for example, 30 days unless pinned). "Auto-cleanup disabled" must match the retention setting.
-   - Queue log line `Saved to ~/NexTube/Bro Code/Java/` in `App.tsx`, and similar paths in mock data.
-2. **Hotlinked images.** The landing hero and all thumbnails load from Unsplash. Use YouTube thumbnails from the API for real items and bundle the hero image in `public/`.
-3. **Indexing.** `.figma/make/site.json` sets `robots.index` to `false`. Flip it for the public landing page; the app screens should stay `noindex`.
-4. **SEO of the landing page.** A single-page app is weak for search. If organic traffic matters, serve the landing page as static HTML or pre-render it.
-5. **Cleanup.** Hide the Design System route in production, remove unused Figma Make files if you stop using Figma Make, and rename the HTML title and tags if the product copy changes.
-6. **Accessibility pass.** Check keyboard navigation, focus order in modals and the drawer, and that status is not shown by colour alone (the PRD targets WCAG 2.1 AA).
-7. **Tests.** There are none; add component tests for the Download options, Queue states and Transcript statuses once the API is connected.
+The Figma Make design was written like a local desktop app. These were rewritten for the hosted product:
+
+- **Cookies privacy note (Settings):** now says cookies are encrypted on our servers, used only for your own jobs, never logged, and deletable at any time, with a recommendation to use a secondary account. The upload and delete toasts match.
+- **Output paths removed:** "Output Directory" (`~/NexTube/Library`) is now "Library Folder Layout" (`{Channel}/{Playlist}`). Log lines, toasts, onboarding and the landing demo no longer show `~/NexTube/...` paths.
+- **Storage:** "Local Storage" is now "Cloud Storage", with "Files kept 30 days unless pinned"; the Dashboard says "of 50 GB storage".
+- **Tools:** "Tools Status" is now "Service Status" with no Update button, because users cannot update server tools. The failed-job button "Update yt-dlp" is now "Add cookies", and fix messages say to retry later or upload cookies.
+- **Landing page:** the fake CLI (`nextube fetch ...`, `nextube-cli — zsh`) is now a "Live job log" showing the same steps as web jobs; "100% Offline Library", "FFmpeg 7.1 Local" and "local developer workspace" are replaced with cloud and browser wording.
+- **Proxy:** the placeholder no longer points to `127.0.0.1`; a note explains that jobs run on our servers.
+- **Notifications:** "Email me when jobs finish" matches the planned email notification (FR-36).
+
+## 8. Remaining issues before connecting
+
+1. **Hotlinked images.** The landing hero and all thumbnails load from Unsplash. Use YouTube thumbnails from the API for real items and bundle the hero image in `public/`.
+2. **Indexing.** `.figma/make/site.json` sets `robots.index` to `false`. Flip it for the public landing page; the app screens should stay `noindex`.
+3. **SEO of the landing page.** A single-page app is weak for search. If organic traffic matters, serve the landing page as static HTML or pre-render it.
+4. **Mock service status.** The Dashboard and onboarding still show fixed tool versions (yt-dlp, ffmpeg); load them from `GET /api/system/status`.
+5. **Cleanup.** Hide the Design System route in production, and remove unused Figma Make files if you stop using Figma Make.
+6. **Git LFS rules.** The root `.gitattributes` (generated by Figma Make) sends images through Git LFS. Install Git LFS, or delete the file if you would rather store images normally.
+7. **Accessibility pass.** Check keyboard navigation, focus order in modals and the drawer, and that status is not shown by colour alone (the PRD targets WCAG 2.1 AA).
+8. **Tests.** There are none; add component tests for the Download options, Queue states and Transcript statuses once the API is connected.

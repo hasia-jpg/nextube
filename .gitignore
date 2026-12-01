@@ -5,10 +5,18 @@ __pycache__/
 venv/
 .pytest_cache/
 
-# Node
+# Node and Vite
 node_modules/
 .next/
 dist/
+build/
+.cache/
+.vite/
+vite.config.*.timestamp-*
+*.tsbuildinfo
+*-debug.log*
+logs/
+*.log
 
 # Environment and secrets
 .env
@@ -19,9 +27,9 @@ cookies.txt
 *.pem
 
 # Downloads and generated media
-downloads/
-transcripts/
-java_from_videos/
+/downloads/
+/transcripts/
+/java_from_videos/
 *.mp4
 *.mkv
 *.webm
@@ -34,3 +42,10 @@ java_from_videos/
 Thumbs.db
 .idea/
 .vscode/
+
+# Figma Make / agent platform state (keep .figma/make scripts, ignore generated context)
+/.figma/design-context/
+.claude-replay.*
+.tmp-*
+/.plugins/
+/.opencode-skills/
