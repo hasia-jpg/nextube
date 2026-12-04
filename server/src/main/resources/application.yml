@@ -1,0 +1,21 @@
+spring:
+  application:
+    name: nextube-server
+
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+nextube:
+  inspect:
+    max-items: 500
+  ytdlp:
+    path: yt-dlp
+    timeout-seconds: 60
+  ffmpeg:
+    path: ffmpeg

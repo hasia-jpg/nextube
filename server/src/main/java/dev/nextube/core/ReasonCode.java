@@ -1,0 +1,41 @@
+package dev.nextube.core;
+
+/** Why a request or job item failed, with a plain-language message for the UI. */
+public enum ReasonCode {
+    INVALID_URL("invalid_url", 400,
+            "That doesn't look like a YouTube video, playlist or channel link."),
+    NO_VIDEOS("no_videos", 422, "No videos were found at that link."),
+    PRIVATE("private", 422, "This video is private."),
+    UNAVAILABLE("unavailable", 422, "This video is unavailable or has been removed."),
+    AGE_RESTRICTED("age_restricted", 422,
+            "This video is age-restricted. Upload a cookies.txt in Settings to access it."),
+    MEMBERS_ONLY("members_only", 422,
+            "This video is for channel members only. Upload a cookies.txt from a member account in Settings."),
+    BLOCKED("blocked", 503,
+            "YouTube is temporarily blocking our requests. Please try again in a few minutes."),
+    TIMEOUT("timeout", 504, "YouTube took too long to respond. Please try again."),
+    TOOL_MISSING("tool_missing", 503, "The download service is not available right now."),
+    ERROR("error", 502, "Something went wrong while reading this link.");
+
+    private final String code;
+    private final int httpStatus;
+    private final String message;
+
+    ReasonCode(String code, int httpStatus, String message) {
+        this.code = code;
+        this.httpStatus = httpStatus;
+        this.message = message;
+    }
+
+    public String code() {
+        return code;
+    }
+
+    public int httpStatus() {
+        return httpStatus;
+    }
+
+    public String message() {
+        return message;
+    }
+}
