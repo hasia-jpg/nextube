@@ -4,6 +4,7 @@ package dev.nextube.core;
 public enum ReasonCode {
     INVALID_URL("invalid_url", 400,
             "That doesn't look like a YouTube video, playlist or channel link."),
+    INVALID_OPTIONS("invalid_options", 400, "Some download options are not valid."),
     NO_VIDEOS("no_videos", 422, "No videos were found at that link."),
     PRIVATE("private", 422, "This video is private."),
     UNAVAILABLE("unavailable", 422, "This video is unavailable or has been removed."),

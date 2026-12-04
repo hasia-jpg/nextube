@@ -1,6 +1,6 @@
 # Nextube server
 
-Java 21 and Spring Boot 4. Current status: **URL detection, inspect and tool status**. Downloads, jobs, transcripts and code extraction are still to be ported from `../reference/python-server` (see `../docs/BACKEND.md`).
+Java 21 and Spring Boot 4. Current status: **URL detection, inspect, tool status and download options (options to yt-dlp arguments)**. Downloads, jobs, transcripts and code extraction are still to be ported from `../reference/python-server` (see `../docs/BACKEND.md`).
 
 ## Requirements
 
@@ -56,7 +56,7 @@ On Windows PowerShell use `curl.exe` and escape the quotes, or use `Invoke-RestM
 
 ```
 src/main/java/dev/nextube/
-  core/      pure logic, no framework: URLs, inspect mapping, error codes, formatting
+  core/      pure logic, no framework: URLs, inspect mapping, download options and yt-dlp arguments, error codes, formatting
   process/   ProcessRunner: external programs without a shell, with timeouts
   ytdlp/     YtDlpClient: builds yt-dlp commands
   inspect/   inspect endpoint and service
@@ -67,7 +67,7 @@ src/test/java/dev/nextube/   JUnit 5 tests
 
 ## If the first build fails
 
-The Spring layer (controllers, services, configuration) has been compiled only against stand-in types, because the build environment had no Maven or Spring jars. The pure-Java parts and all 22 tests were compiled and run. If Maven reports an error, check these first:
+The Spring layer (controllers, services, configuration) has been compiled only against stand-in types, because the build environment had no Maven or Spring jars. The pure-Java parts and all 41 tests were compiled and run. If Maven reports an error, check these first:
 
 1. `InspectService` imports `org.springframework.boot.json.JsonParser` and `JsonParserFactory`; if Boot 4 moved them, use Jackson's `JsonMapper` instead.
 2. `pom.xml` uses Spring Boot 4 starter names (`spring-boot-starter-webmvc`, `spring-boot-starter-webmvc-test`) and parent version 4.1.2; bump to the latest 4.1.x if needed.

@@ -17,6 +17,12 @@ public class NextubeException extends RuntimeException {
         this.reason = reason;
     }
 
+    /** Same reason code, with a specific message (for example which option was wrong). */
+    public NextubeException(ReasonCode reason, String message) {
+        super(message);
+        this.reason = reason;
+    }
+
     public ReasonCode reason() {
         return reason;
     }

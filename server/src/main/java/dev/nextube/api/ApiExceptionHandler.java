@@ -19,7 +19,7 @@ public class ApiExceptionHandler {
     public ResponseEntity<ApiError> handleNextube(NextubeException e) {
         ReasonCode reason = e.reason();
         return ResponseEntity.status(reason.httpStatus())
-                .body(new ApiError(reason.code(), reason.message()));
+                .body(new ApiError(reason.code(), e.getMessage()));
     }
 
     @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
