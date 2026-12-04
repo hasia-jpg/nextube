@@ -11,14 +11,15 @@ Version 0.2 · The backend is Java 21 with Spring Boot, in `server/` (see `serve
 | Errors | yt-dlp failures become a code, HTTP status and plain-language message (private, unavailable, age_restricted, members_only, blocked, timeout, tool_missing, no_videos, invalid_url) in one response shape: `{"code", "message"}` |
 | Tool status | `GET /api/system/status` reports whether yt-dlp and ffmpeg can run, with versions |
 | External processes | `ProcessRunner`: no shell, arguments as a list, concurrent stream draining, timeout with kill |
-| Tests | 22 JUnit tests ported from the Python reference (URLs, inspect mapping, durations, error classification, process runner). Run here against stand-ins for the Spring, JUnit and Jackson annotations; the Maven build itself and the Spring layer have not been run yet |
+| Download options | `DownloadOptions` (record, same option names, defaults and validation as the Python schemas; bad values give `invalid_options`, HTTP 400), `DownloadFormats` (quality selectors, speed limit, job label), `DownloadArgs` (options to yt-dlp command-line arguments, no shell). Pure Java in `core` |
+| Formatting | Sizes, speeds, ETAs and `safeName` (folder names that cannot escape the library) added to `Formatting` |
+| Tests | 41 JUnit tests: 22 ported earlier (URLs, inspect mapping, durations, error classification, process runner) plus 19 for download options, formats and arguments. Run here against stand-ins for the Spring, JUnit and Jackson annotations; the Maven build itself and the Spring layer have not been run yet |
 
 ## To port from the Python reference
 
 | Feature | Python reference | Notes for the Java port |
 |---|---|---|
-| Download options to yt-dlp arguments | `formats.py`, `ydl_opts.py` | Quality selectors (`bv*[height<=720]+ba/b[height<=720]`), audio-only, subtitles, chapters and tags, speed limit, archive file |
-| Download runner | `downloader.py` | Retry passes, progress via `--progress-template`, stop on cancel |
+| Download runner | `downloader.py` | Retry passes, progress via `--newline --progress-template` (fields `progress.downloaded_bytes`, `total_bytes`, `total_bytes_estimate`, `speed`, `eta`, `info.playlist_index`, `info.n_entries`), stop on cancel. `DownloadArgs.build` already produces every other option; the runner adds the progress template, then `--` and the URL |
 | Jobs and states | `jobs.py` | `queued`, `running`, `paused`, `completed`, `failed`, `cancelled`; pause, resume, cancel, retry; logs; failure reason and fix. Move to the PostgreSQL job table |
 | Live progress | SSE events: `snapshot`, then `state`, `progress`, `log` | Spring `SseEmitter` |
 | Request validation | `schemas.py` | Bean Validation on request records; same option names |
@@ -46,6 +47,8 @@ Option names (kept identical so the frontend does not change): `quality`, `audio
 7. A Dockerfile and CI that runs `mvn verify` and the Python-versus-Java parity checks.
 
 ## Suggested next steps
+
+Differences from the Python option handling, on purpose: `selectedIds` entries must look like video ids (`A-Z a-z 0-9 _ -`), because they are placed in one `--match-filters` regular expression; `sinceDate` must be a real calendar date; the Python API's `match_filter` callback became the CLI filter `id ~= "^(?:a|b)$"`. The failure reason text with a suggested fix (`errors.py`, `classify_error`) is not ported yet; it belongs with the job states.
 
 1. Run `mvn test` and `mvn spring-boot:run` in `server/`, then call `/api/inspect` with a real playlist. If the build fails on a Spring Boot 4 API difference, the most likely places are listed in `server/README.md`.
 2. Port the download options and runner, then the job queue and SSE, using the Python files as the oracle.
