@@ -6,8 +6,8 @@ Version 0.1 (draft) · November 17, 2026
 
 | Phase | Scope | Outcome |
 |---|---|---|
-| 0. Foundations (2 weeks) | Refactor `nextube_core` with events; Docker images; database schema; auth | Modules run as library functions in a worker |
-| 1. MVP (4 to 6 weeks) | Inspect, download (video, audio, subtitles), queue with live progress, library, transcripts with viewer, Java code extraction, cookies upload, settings | End-to-end for a single user on a playlist |
+| 0. Foundations (2 weeks) | Spring Boot skeleton with URL detection, inspect and tool status (present in `server/`); Flyway schema; auth; job table and worker loop; Docker images | A job can be created, claimed by a worker and streamed to the UI |
+| 1. MVP (6 to 8 weeks) | Port the downloader, transcripts and code extractor to Java; inspect, download (video, audio, subtitles), queue with live progress, library, transcripts with viewer, Java code extraction, cookies upload, settings | End-to-end for a single user on a playlist |
 | 2. Learner features (3 to 4 weeks) | GitHub link collection and repo ZIPs, more code languages, conversion to MP4/WebM, full-text transcript search, notifications, OAuth | The complete study workflow |
 | 3. Scale and polish (ongoing) | Quotas and billing if needed, egress proxy pool, OCR Beta, accessibility audit, analytics | Ready for public launch |
 
@@ -24,3 +24,4 @@ Design runs in parallel: Figma design system and screens during Phase 0, prototy
 | Cookies are sensitive | Account compromise if leaked | Encryption, in-memory use, no logging, easy deletion, clear warnings |
 | Code extraction heuristics miss or mis-cut code | Wrong or empty files | Show source and confidence, always offer the raw description, add language profiles and tests |
 | Watch Skill is heavy | Cost and complexity | Keep it optional, Beta and isolated; evaluate accuracy before shipping |
+| Porting from Python to Java changes behaviour, especially transcripts (no Java version of youtube-transcript-api) | Regressions and missing captions | Keep the Python tools as the reference; parity tests on a fixed sample of videos; ship transcripts last in Phase 1; Python sidecar as a fallback if needed |

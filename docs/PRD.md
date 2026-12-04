@@ -4,7 +4,7 @@ Version 0.1 (draft) · November 17, 2026
 
 ## 1. Summary
 
-Nextube is a dark, developer-focused website where learners paste a YouTube link and get videos, subtitles, transcripts and extracted code in one organised place. It turns three existing Python command-line tools into a single web product with a job queue, a personal library and a unified dashboard. The frontend is designed in Figma; see [ARCHITECTURE.md](ARCHITECTURE.md) for how it is built and [ROADMAP.md](ROADMAP.md) for delivery.
+Nextube is a dark, developer-focused website where learners paste a YouTube link and get videos, subtitles, transcripts and extracted code in one organised place. It brings the behaviour of three existing command-line tools into a single web product with a Java (Spring Boot) backend, a job queue, a personal library and a unified dashboard. The frontend is designed in Figma; see [ARCHITECTURE.md](ARCHITECTURE.md) for how it is built and [ROADMAP.md](ROADMAP.md) for delivery.
 
 ## 2. Problem and goals
 
@@ -35,7 +35,7 @@ Learners following long programming courses, such as a 100-video playlist on a c
 
 ## 4. Product principles
 
-- **Reuse, do not rewrite.** The CLIs are tested and handle many YouTube edge cases. Wrap them and improve them in place.
+- **Keep the proven behaviour.** The CLIs encode many YouTube edge cases. Port their behaviour, option names, output layout and tests to the Java backend, and keep yt-dlp and ffmpeg as the engines.
 - **Everything is a job.** Every action is a queued job with state, progress, logs and a clear failure reason.
 - **Friendly by default, powerful on demand.** Sensible defaults; workers, delays, proxies and retry passes live under Advanced.
 - **Honest errors.** Map technical failures to plain language and a suggested fix (captions disabled, blocked by YouTube, yt-dlp needs an update).

@@ -26,6 +26,10 @@ cookies.txt
 *cookies*.txt
 *.pem
 
+# Backend runtime data
+/server/data/
+*.egg-info/
+
 # Downloads and generated media
 /downloads/
 /transcripts/
@@ -49,3 +53,14 @@ Thumbs.db
 .tmp-*
 /.plugins/
 /.opencode-skills/
+
+# Java / Maven
+target/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+hs_err_pid*
+
+# Python reference server
+/reference/python-server/data/
+*.egg-info/

@@ -36,6 +36,13 @@ react(),
       host: process.env.FIGMA_DEV_SERVER_HOST || '0.0.0.0',
       port: parseInt(process.env.PORT || '8443'),
       strictPort: true,
+      // Send API calls to the Spring Boot server (see server/README.md); EventSource (SSE) works through this too.
+      proxy: {
+        '/api': {
+          target: process.env.NEXTUBE_API_URL || 'http://127.0.0.1:8080',
+          changeOrigin: true,
+        },
+      },
       watch: {
         ignored: [
           '**/.figma/**',
@@ -45,6 +52,12 @@ react(),
     preview: {
       host: process.env.FIGMA_DEV_SERVER_HOST || '0.0.0.0',
       port: parseInt(process.env.PORT || '8443'),
+      proxy: {
+        '/api': {
+          target: process.env.NEXTUBE_API_URL || 'http://127.0.0.1:8080',
+          changeOrigin: true,
+        },
+      },
     },
   }
 })

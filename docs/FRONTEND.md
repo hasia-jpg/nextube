@@ -102,7 +102,7 @@ Suggested order of work:
 1. Add `src/lib/api.ts`, a small typed client (fetch wrapper with cookie session), and move the types in `src/types/nextube.ts` to match the API responses.
 2. Add React Router so every screen has a URL (`/download`, `/queue/:jobId`, `/library`) and reload and sharing work; replace the `route` state in `App.tsx`.
 3. Add TanStack Query for lists and an SSE hook for job events; remove the simulation timer.
-4. Add a dev proxy in `vite.config.ts` (`server.proxy['/api']` to the FastAPI port) so the app and API share an origin.
+4. The dev proxy is already set up: `vite.config.ts` forwards `/api` to the Spring Boot server on port 8080 (override with `NEXTUBE_API_URL`), so the app and API share an origin. Start the server with `mvn spring-boot:run` in `server/`.
 5. Wire auth first, then inspect and download, then the rest.
 
 ## 7. Changes made so it fits a website

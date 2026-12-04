@@ -7,18 +7,21 @@ Requirements are in [PRD.md](PRD.md). This document describes how to build them.
 ## 1. Principles
 
 - The browser never talks to YouTube. All extraction runs server-side in workers.
-- The API is thin; the queue and workers do the heavy work.
-- Existing tools are wrapped as Python packages behind one internal interface, not called as shell commands.
+- The backend is Java 21 with Spring Boot. The API is thin; workers do the heavy work.
+- yt-dlp and ffmpeg are the engines. Java starts them as external processes (no shell, arguments passed as a list) and parses their output.
+- The three original Python tools are the behavioural specification, not a dependency. Their features, option names, output layout, status codes and tests are ported to Java.
 - State lives in the database and object storage, never on a worker's local disk.
 
 ## 2. What we build on
 
-| Asset | What it does today | What the web product exposes | Work needed |
-|---|---|---|---|
-| **Playlist and Channel Downloader CLI** (Python 3.10+, yt-dlp, ffmpeg, click, mutagen) | Downloads playlists, channels and videos; quality best/1080p/720p/480p/360p; audio-only mp3/m4a; .srt subtitles (manual first, then auto); embeds cover art, chapters and tags; rate limit; resume; retry passes for .part files; archive file (downloaded.txt) to skip finished videos; repair of split audio/video files; history and config JSON; batch URL file | Download options, range and since-date, channel tabs, queue, history, automatic repair | Remove Windows-specific paths (%APPDATA%, setup.bat) and console output; turn commands into library functions that emit progress events. Its tests already run on Windows and Linux |
-| **YouTube Transcript Downloader** (Python 3.9+, youtube-transcript-api, yt-dlp) | Transcripts for a video, playlist or channel; txt, md, json, srt, vtt; optional [mm:ss] timestamps; combined markdown per channel; language priority with fallback; parallel workers, delay, retries, proxy; index.csv status per video (ok, cached, disabled, no_transcript, unavailable, age_restricted, blocked, skipped, error) | Transcripts screen, status badges, searchable viewer, exports | Return structured records instead of only files; store per-video status in the database; keep backoff and clean-stop behaviour when YouTube blocks an IP |
-| **YouTube Java Extractor** (Python, yt-dlp; despite the name, the code is Python) | Scores each description line as code or prose, cuts out code regions, wraps snippets in a class if needed; searches description, then pinned comment, then uploader comments; playlist range; saves 01_title/Main.java, with description.txt when nothing is found | Code Extractor screen with source badges, editor-style preview, ZIP export | Generalise the Java-only patterns into per-language profiles; add GitHub link collection |
-| **Watch Skill** (oxbshw/watch-skill, MIT, Python 3.11 to 3.13, CLI/MCP/REST) | Indexes video into timestamped frames, OCR text and transcripts; answers questions with cited timestamps; needs ffmpeg 5.1+, optional OCR and Whisper extras with model downloads | Optional Beta module, "Find code on screen (OCR)" | Evaluate before committing; run in a separate worker class so it never slows normal jobs |
+The Python tools stay in the repository history, and a working Python prototype of the download service is kept in `reference/python-server/` as a test oracle until the port is finished.
+
+| Asset | Behaviour to keep | Becomes in Java |
+|---|---|---|
+| **Playlist and Channel Downloader CLI** (Python, yt-dlp, ffmpeg) | Quality best/1080p/720p/480p/360p; audio-only mp3/m4a; .srt subtitles (manual first, then auto); embedded cover art, chapters and tags; speed limit; resume; retry passes; skip finished videos; repair of split audio/video files | `downloader` package: maps options to yt-dlp arguments (format selectors, subtitle flags, archive file), parses progress from `--progress-template` output, retries and repairs through ffmpeg. The reference server already defines the option names and job states |
+| **YouTube Transcript Downloader** (Python, youtube-transcript-api) | Formats txt, md, json, srt, vtt; optional [mm:ss] timestamps; combined markdown per channel; language priority with any-language fallback; per-video status (ok, cached, disabled, no_transcript, unavailable, age_restricted, blocked, skipped, error); backoff and clean stop when blocked | `transcripts` package: fetches captions with yt-dlp (`--skip-download --write-subs --write-auto-subs`), parses them to segments, renders the formats and keeps the same statuses. There is no Java version of youtube-transcript-api, so parity is checked against the Python tool on a sample of videos before cutover |
+| **YouTube Java Extractor** (Python; despite the name, the code is Python) | Scores each description line as code or prose, cuts out code regions, wraps snippets in a class; searches description, then pinned comment, then uploader comments; saves 01_title/Main.java | `code` package: reads description and comments from yt-dlp JSON (`--write-comments`), ports the line-scoring heuristic, adds language profiles and GitHub link collection. Sample descriptions become test fixtures |
+| **Watch Skill** (oxbshw/watch-skill, Python, optional) | Frames, OCR and transcripts with timestamps | Stays a Python sidecar. The Java `ocr-worker` calls its CLI or REST API; nothing else in the system depends on Python |
 
 ## 3. System overview
 
@@ -26,14 +29,14 @@ Requirements are in [PRD.md](PRD.md). This document describes how to build them.
  Browser (React + Vite SPA, Tailwind 4, shadcn/ui)
     |  HTTPS: REST + SSE (live progress)
     v
- API service (FastAPI)  <---->  PostgreSQL (users, jobs, items, files, transcripts, code)
-    |                    <---->  Redis (queues, pub/sub, rate limits)
-    |  enqueue
+ API (Spring Boot 4, Java 21)  <---->  PostgreSQL (users, jobs, items, files, transcripts, code)
+    |                          <---->  Redis (SSE fan-out between instances, rate limits)
+    |  insert job rows
     v
- Worker pools (Python, Docker)
-   - media-worker   : yt-dlp + ffmpeg (downloads, convert, repair)
-   - light-worker   : transcripts, code extraction, GitHub links
-   - ocr-worker     : Watch Skill (optional, Beta)
+ Worker processes (the same Spring Boot app, started with a worker profile; Docker)
+   - media-worker : runs yt-dlp and ffmpeg processes (downloads, convert, repair)
+   - light-worker : transcripts, code extraction, GitHub links
+   - ocr-worker   : calls Watch Skill (optional Python sidecar, Beta)
     |
     v
  Object storage (S3-compatible)  <--  signed download URLs --> Browser
@@ -41,52 +44,58 @@ Requirements are in [PRD.md](PRD.md). This document describes how to build them.
  Optional: egress proxy pool for YouTube requests
 ```
 
+Workers claim jobs from the PostgreSQL job table with `SELECT ... FOR UPDATE SKIP LOCKED`, so no separate queue service is needed.
+
 ## 4. Components
 
 | Component | Responsibility |
 |---|---|
 | Web app (repo root, `src/`) | UI, forms, library, queue, transcript viewer, theme, auth screens; subscribes to job events over SSE. A static single-page app served from a CDN or the reverse proxy |
-| API service | Authentication, URL inspection, job creation and control, library queries, signed URL generation, quotas and rate limits |
-| Queue (Redis) | Job queues per worker pool, retry scheduling, pub/sub for progress events |
+| API (`server/`, Spring MVC) | Authentication, URL inspection, job creation and control, library queries, signed URL generation, quotas and rate limits |
+| Job table (PostgreSQL) | Durable queue with retry scheduling and per-pool job types; workers poll with SKIP LOCKED |
+| Redis | Fans progress events out to every API instance for SSE; backs rate limits |
 | media-worker | Runs the downloader and converter; writes files to object storage; reports progress |
 | light-worker | Runs the transcript and code-extractor modules; stores results in PostgreSQL and storage |
-| ocr-worker | Isolated pool for Watch Skill; larger CPU and memory; only for P2 Beta jobs |
+| ocr-worker | Isolated pool that calls the Watch Skill sidecar; larger CPU and memory; only for P2 Beta jobs |
 | PostgreSQL | Source of truth for users, jobs, per-item status, files, transcripts, snippets, settings |
 | Object storage | Videos, audio, subtitles, transcripts, ZIP bundles; per-user prefixes |
-| nextube_core | Internal Python package wrapping the three CLIs (section 6) |
+| Java packages (`dev.nextube.*`) | `core` (pure logic: URLs, inspect mapping, error codes), `process` (external process runner), `ytdlp`, `inspect`, `system`, `api`; later `downloader`, `transcripts`, `code`, `convert`, `jobs`, `storage`, `auth` |
 
 ## 5. Recommended technology
 
 | Layer | Choice | Reason |
 |---|---|---|
-| Frontend | React 19 + Vite SPA (TypeScript), Tailwind CSS 4, shadcn/ui on Base UI, lucide-react; React Router and TanStack Query to be added | Delivered from Figma Make into the repo root; see [FRONTEND.md](FRONTEND.md) |
-| API | FastAPI (Python) | Same language as all existing tools; async; typed models |
-| Queue | Redis with arq or Celery | Simple, reliable, supports retries and priorities |
-| Database | PostgreSQL | Relational data plus full-text search for transcripts |
-| Storage | S3-compatible (AWS S3, Cloudflare R2 or MinIO) | Signed URLs, lifecycle rules for retention |
-| Media | yt-dlp, ffmpeg, mutagen | Already used by the CLIs |
-| Transcripts | youtube-transcript-api, yt-dlp | Already used |
-| Realtime | Server-Sent Events | One-way progress stream, simpler than WebSockets |
-| Packaging | Docker per service; docker compose locally; managed container platform in production | Reproducible ffmpeg and yt-dlp versions |
-| Observability | Structured JSON logs, Prometheus metrics, Sentry | Spot extraction breakage early |
+| Language and runtime | Java 21 LTS (virtual threads for process and I/O handling) | Required for the project; virtual threads suit many concurrent external processes |
+| Framework | Spring Boot 4.1.x (Spring Framework 7), Maven | Current stable line; Boot 4 uses technology-specific starters (`spring-boot-starter-webmvc`, not `-web`) |
+| Web and realtime | Spring MVC, `SseEmitter` for server-sent events | One-way progress stream, simpler than WebSockets |
+| Security | Spring Security (sessions with CSRF protection, OAuth later) | Standard, well reviewed |
+| Data | Spring Data JPA (Hibernate), PostgreSQL, Flyway migrations | Relational data plus full-text search for transcripts |
+| Jobs | PostgreSQL job table with SKIP LOCKED, worker loops on virtual threads | No extra infrastructure; survives restarts |
+| Cache and limits | Redis (Spring Data Redis), Bucket4j for rate limits | Shared across API instances |
+| Storage | AWS SDK for Java v2 S3 client (AWS S3, Cloudflare R2 or MinIO) | Signed URLs, lifecycle rules for retention |
+| Media | yt-dlp and ffmpeg as external processes via `ProcessRunner` | Already the engines of the original tools |
+| Frontend | React 19 + Vite SPA (TypeScript), Tailwind CSS 4, shadcn/ui on Base UI; React Router and TanStack Query to be added | Delivered from Figma Make into the repo root; see [FRONTEND.md](FRONTEND.md) |
+| Tests | JUnit 5, Testcontainers (PostgreSQL, Redis, MinIO) | Real dependencies in integration tests |
+| Observability | Spring Boot Actuator, Micrometer to Prometheus, Sentry | Spot extraction breakage early |
+| Packaging | Docker per service on an Eclipse Temurin 21 JRE base, with yt-dlp and ffmpeg installed | Reproducible tool versions |
 
-## 6. Wrapping the existing tools
+## 6. Porting the tools to Java
 
-Create one internal package, `nextube_core`, with three modules and a shared event interface:
+The port is done one tool at a time, behind small interfaces, with the Python implementation as the oracle.
 
-- **downloader**: refactor the CLI commands into functions such as `inspect(url)` and `download(url, options, on_event)`. Replace console printing with events (`item_started`, `progress`, `item_done`, `item_failed`, `log`). Keep the archive, retry-pass, repair and format-selection logic unchanged, and move the Windows config and history files into the database.
-- **transcripts**: expose `fetch_transcript(video_id, langs, any_lang)` returning structured snippets and a status; keep error classification and the backoff and clean-stop behaviour when YouTube blocks the IP.
-- **code_extractor**: keep the line-scoring approach but load per-language profiles (patterns, class-wrapping rules, file extension). Output: snippets with source (description, pinned comment, uploader comment), language and confidence.
-- **events**: a small interface so any module can report progress to the worker, which publishes it to Redis for the API and SSE.
-
-The existing pytest suites move into the package and keep running in CI, including the weekly run against the latest yt-dlp.
+- **Pure logic first.** Anything that does not touch the network or a process lives in `dev.nextube.core` with no framework dependencies, so it can be unit tested quickly. URL classification and the inspect mapping are already ported this way.
+- **One process runner.** `ProcessRunner` starts a program without a shell, drains stdout and stderr on separate virtual threads, enforces a timeout and kills the process on expiry. Every yt-dlp and ffmpeg call goes through it.
+- **Errors are data.** yt-dlp's stderr is classified into a `ReasonCode` (private, unavailable, age_restricted, members_only, blocked, timeout, and so on). Each code has an HTTP status and a plain-language message the UI can show.
+- **Progress events.** Modules report through a small event sink (`item_started`, `progress`, `item_done`, `item_failed`, `log`); the worker persists them and publishes them to Redis for SSE.
+- **Parity tests.** For each Python test there is a JUnit test with the same inputs and expected outputs. The Python tool and the Java code are also run on a fixed sample of real videos, and the results are compared before the Python version is retired.
+- **Order of work.** URLs and inspect (done), download options and runner, job queue and SSE, transcripts, code extraction, conversion.
 
 ## 7. Job lifecycle
 
 1. The user pastes a link; the API calls `inspect` and returns a preview (no job yet).
 2. The user selects items and options; the API validates, stores a job and per-item rows (status queued) and enqueues it in the right pool.
-3. A worker claims the job, runs the module, writes artifacts to storage and updates item rows as events arrive.
-4. Events are published to Redis; the API streams them to the browser over SSE.
+3. A worker claims the job from the job table (`FOR UPDATE SKIP LOCKED`), runs the module, writes artifacts to storage and updates item rows as events arrive.
+4. Events are published to Redis; each API instance streams them to the browser with `SseEmitter`.
 5. On finish, the job becomes completed, partial (some items failed) or failed; failed items carry a reason code and a suggested fix.
 6. Re-running the same job skips finished items using the stored archive of video IDs (the equivalent of downloaded.txt).
 
@@ -155,4 +164,4 @@ Object keys mirror the CLI layout so exports feel familiar: `users/{userId}/{Sou
 - **Environments:** local (docker compose with MinIO), staging, production.
 - **Services:** web, api, media-worker, light-worker, ocr-worker (optional), Redis, PostgreSQL, object storage.
 - **Scaling:** autoscale worker pools on queue depth; keep media workers on disks with enough scratch space for merges.
-- **CI/CD:** run unit tests, lint and a fake-yt-dlp integration suite on every push; build and deploy containers on merge.
+- **CI/CD:** run `mvn verify` (unit tests, Testcontainers integration tests) and a fake-yt-dlp suite on every push; build and deploy containers on merge.
