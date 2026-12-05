@@ -19,14 +19,20 @@ public class InspectController {
         this.service = service;
     }
 
+    /**
+     * Only {@code url} is required. The flags are boxed so that a missing field is null (treated as
+     * false) instead of failing JSON parsing, which Jackson 3 does for missing primitives.
+     */
     public record InspectRequest(@NotBlank @Size(max = 500) String url,
-                                 boolean includeShorts,
-                                 boolean includeLive) {
+                                 Boolean includeShorts,
+                                 Boolean includeLive) {
     }
 
     /** Resolve a link and return a preview with its videos (FR-1, FR-2, FR-9). */
     @PostMapping("/inspect")
     public InspectResponse inspect(@Valid @RequestBody InspectRequest request) {
-        return service.inspect(request.url(), request.includeShorts(), request.includeLive());
+        return service.inspect(request.url(),
+                Boolean.TRUE.equals(request.includeShorts()),
+                Boolean.TRUE.equals(request.includeLive()));
     }
 }
