@@ -12,6 +12,10 @@ management:
         include: health,info
 
 nextube:
+  data-dir: ./data
+  jobs:
+    max-concurrent: 2
+    max-log-lines: 500
   inspect:
     max-items: 500
   ytdlp:
