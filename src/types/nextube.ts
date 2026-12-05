@@ -22,14 +22,15 @@ export interface PlaylistVideoItem {
   duration: string;
   publishedAt: string;
   sizeEstimate: string;
-  hasCaptions: boolean;
+  /** null when the server cannot tell without opening each video (playlist items). */
+  hasCaptions: boolean | null;
   isShort?: boolean;
   isLive?: boolean;
   alreadyDownloaded?: boolean;
   thumbnail: string;
 }
 
-export type JobState = 'queued' | 'running' | 'paused' | 'completed' | 'failed';
+export type JobState = 'queued' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled';
 
 export interface QueueJob {
   id: string;
@@ -44,8 +45,51 @@ export interface QueueJob {
   logs: string[];
   failureReason?: string;
   failureFix?: string;
+  /** Shown as text, already formatted ("Just now", "5 min ago"). */
   createdAt: string;
   thumbnail: string;
+}
+
+/** What POST /api/inspect returns. */
+export interface InspectResult {
+  kind: 'video' | 'playlist' | 'channel';
+  url: string;
+  title: string;
+  channel: string;
+  thumbnail: string;
+  /** Number of items in `items` (at most 500). */
+  itemCount: number;
+  /** True when the playlist or channel has more videos than `items` shows. */
+  truncated: boolean;
+  items: PlaylistVideoItem[];
+}
+
+/** Option names are the server's; every field is optional and has a default there. */
+export interface DownloadOptionsPayload {
+  quality?: string;
+  audioOnly?: boolean;
+  audioFormat?: string;
+  subtitleLangs?: string[];
+  includeAutoSubs?: boolean;
+  embedChapters?: boolean;
+  embedTags?: boolean;
+  speedLimit?: string;
+  retryPasses?: number;
+  skipDownloaded?: boolean;
+  selectedIds?: string[];
+  rangeStart?: number;
+  rangeEnd?: number;
+  sinceDate?: string;
+  includeShorts?: boolean;
+  includeLive?: boolean;
+}
+
+/** Body of POST /api/jobs. */
+export interface CreateJobPayload {
+  url: string;
+  title?: string;
+  thumbnail?: string;
+  options: DownloadOptionsPayload;
 }
 
 export type TranscriptStatus =

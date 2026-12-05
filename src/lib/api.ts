@@ -1,0 +1,119 @@
+import type { CreateJobPayload, InspectResult } from '../types/nextube';
+import type { JobDto, JobStreamEvent } from './jobs';
+
+/**
+ * A failed API call. `code` is the server's machine-readable reason ("private", "invalid_url",
+ * "invalid_options", ...) or one of "network" and "unavailable" when the server could not be reached.
+ */
+export class ApiError extends Error {
+  readonly code: string;
+  readonly status: number;
+
+  constructor(code: string, message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+const UNREACHABLE = "Can't reach the NexTube server. Check that it is running on port 8080.";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', ...init?.headers },
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new ApiError('network', UNREACHABLE, 0);
+  }
+  if (!response.ok) {
+    let body: { code?: unknown; message?: unknown } | null = null;
+    try {
+      body = await response.json();
+    } catch {
+      // not JSON: the dev proxy answers like this when the server is down
+    }
+    if (typeof body?.code === 'string') {
+      const message = typeof body.message === 'string' ? body.message : `Request failed (${response.status})`;
+      throw new ApiError(body.code, message, response.status);
+    }
+    if (response.status >= 500) throw new ApiError('unavailable', UNREACHABLE, response.status);
+    throw new ApiError('error', `Request failed (${response.status})`, response.status);
+  }
+  return (await response.json()) as T;
+}
+
+/** Looks at a video, playlist or channel link without downloading anything. */
+export function inspect(
+  url: string,
+  flags: { includeShorts?: boolean; includeLive?: boolean } = {},
+  signal?: AbortSignal,
+): Promise<InspectResult> {
+  return request<InspectResult>('/api/inspect', {
+    method: 'POST',
+    body: JSON.stringify({ url, includeShorts: !!flags.includeShorts, includeLive: !!flags.includeLive }),
+    signal,
+  });
+}
+
+export function createJob(payload: CreateJobPayload): Promise<JobDto> {
+  return request<JobDto>('/api/jobs', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export function listJobs(): Promise<JobDto[]> {
+  return request<JobDto[]>('/api/jobs');
+}
+
+export function getJob(id: string): Promise<JobDto> {
+  return request<JobDto>(`/api/jobs/${encodeURIComponent(id)}`);
+}
+
+export type JobAction = 'pause' | 'resume' | 'cancel' | 'retry';
+
+export function jobAction(id: string, action: JobAction): Promise<JobDto> {
+  return request<JobDto>(`/api/jobs/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
+}
+
+export interface SystemStatus {
+  ytDlpReady: boolean;
+  ytDlpVersion: string | null;
+  ffmpegReady: boolean;
+  ffmpegVersion: string | null;
+}
+
+export function getSystemStatus(): Promise<SystemStatus> {
+  return request<SystemStatus>('/api/system/status');
+}
+
+/**
+ * Follows one job live. The first event is a snapshot, so a dropped connection that the browser
+ * re-opens simply starts from a fresh snapshot. The server ends the stream when the job completes,
+ * fails or is cancelled; close it from the handler at that point, or the browser will reconnect.
+ *
+ * @returns a function that closes the stream
+ */
+export function watchJob(
+  id: string,
+  onEvent: (event: JobStreamEvent) => void,
+  onClosed?: () => void,
+): () => void {
+  const source = new EventSource(`/api/jobs/${encodeURIComponent(id)}/events`);
+  for (const type of ['snapshot', 'state', 'progress', 'log'] as const) {
+    source.addEventListener(type, (message) => {
+      try {
+        const data = JSON.parse((message as MessageEvent<string>).data);
+        onEvent(type === 'snapshot' ? { type, job: data as JobDto } : (data as JobStreamEvent));
+      } catch {
+        // ignore a damaged event; the next snapshot repairs the state
+      }
+    });
+  }
+  source.onerror = () => {
+    if (source.readyState === EventSource.CLOSED) onClosed?.();
+  };
+  return () => source.close();
+}

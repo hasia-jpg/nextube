@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "types": [],
+    "rootDir": "src",
+    "outDir": "node_modules/.cache/nextube-checks"
+  },
+  "files": ["src/lib/jobs.ts", "src/lib/api.ts", "src/lib/downloadOptions.ts"]
+}

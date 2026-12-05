@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Info, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { AppShell } from './components/layout/AppShell';
 import { AuthModal } from './components/modals/AuthModal';
 import { CodeExtractorScreen } from './components/screens/CodeExtractorScreen';
@@ -13,21 +13,22 @@ import { LibraryScreen } from './components/screens/LibraryScreen';
 import { QueueScreen } from './components/screens/QueueScreen';
 import { SettingsScreen } from './components/screens/SettingsScreen';
 import { TranscriptsScreen } from './components/screens/TranscriptsScreen';
+import { INITIAL_HISTORY, INITIAL_LIBRARY_ITEMS, SAMPLE_PLAYLIST_URL } from './data/mockData';
+import { createJob, getJob, jobAction, JobAction, listJobs, watchJob } from './lib/api';
+import { applyJobEvent, isTerminal, mapJob, upsertJob } from './lib/jobs';
 import {
-  INITIAL_HISTORY,
-  INITIAL_LIBRARY_ITEMS,
-  INITIAL_QUEUE_JOBS,
-  SAMPLE_PLAYLIST_URL,
-} from './data/mockData';
-import {
+  CreateJobPayload,
   HistoryItem,
-  JobState,
   LibraryItem,
   NavRoute,
   QueueJob,
   ThemeMode,
   ToastMessage,
 } from './types/nextube';
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -40,8 +41,12 @@ export default function App() {
     return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   });
   const [route, setRoute] = useState<NavRoute>('landing');
-  const [globalUrl, setGlobalUrl] = useState(SAMPLE_PLAYLIST_URL);
-  const [jobs, setJobs] = useState<QueueJob[]>(INITIAL_QUEUE_JOBS);
+  const [globalUrl, setGlobalUrl] = useState('');
+  const [jobs, setJobs] = useState<QueueJob[]>([]);
+  // Finished jobs the person cleared from the list. The server keeps them until it restarts.
+  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
+  // One live stream per unfinished job; each entry closes its stream.
+  const watchers = useRef(new Map<string, () => void>());
   const [libraryItems, setLibraryItems] = useState<LibraryItem[]>(INITIAL_LIBRARY_ITEMS);
   const [history] = useState<HistoryItem[]>(INITIAL_HISTORY);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -70,29 +75,71 @@ export default function App() {
     []
   );
 
-  // Simulate progress on running jobs
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setJobs((prev) =>
-        prev.map((job) => {
-          if (job.state !== 'running') return job;
-          const nextProgress = Math.min(100, job.progress + 3);
-          if (nextProgress >= 100) {
-            return {
-              ...job,
-              progress: 100,
-              speed: '—',
-              eta: 'Done',
-              state: 'completed',
-              logs: [...job.logs, '[done] Saved to your Library: Bro Code / Java ✓'],
-            };
-          }
-          return { ...job, progress: nextProgress };
-        })
-      );
-    }, 1800);
-    return () => clearInterval(timer);
+  const stopWatching = useCallback((id: string) => {
+    watchers.current.get(id)?.();
+    watchers.current.delete(id);
   }, []);
+
+  /** Reads one job again; a failed job's reason and fix only arrive this way. */
+  const refreshJob = useCallback(async (id: string) => {
+    try {
+      const job = mapJob(await getJob(id));
+      setJobs((prev) => upsertJob(prev, job));
+    } catch {
+      // the live stream or the next list load will catch up
+    }
+  }, []);
+
+  /** Follows a job live until it finishes. Does nothing if it is already followed. */
+  const watchJobLive = useCallback(
+    (id: string) => {
+      if (watchers.current.has(id)) return;
+      const close = watchJob(
+        id,
+        (event) => {
+          setJobs((prev) => applyJobEvent(prev, event));
+          const finished =
+            (event.type === 'snapshot' && isTerminal(event.job.state)) ||
+            (event.type === 'state' && isTerminal(event.state));
+          if (finished) {
+            // The server ends the stream here; close it too, or the browser reconnects forever.
+            stopWatching(id);
+            void refreshJob(id);
+          }
+        },
+        () => stopWatching(id)
+      );
+      watchers.current.set(id, close);
+    },
+    [refreshJob, stopWatching]
+  );
+
+  const loadJobs = useCallback(
+    async (quiet: boolean) => {
+      try {
+        const loaded = (await listJobs()).map((dto) => mapJob(dto));
+        setJobs(loaded);
+        loaded.filter((j) => !isTerminal(j.state)).forEach((j) => watchJobLive(j.id));
+      } catch (error) {
+        if (!quiet) pushToast('Could not load the queue', errorMessage(error), 'error');
+      }
+    },
+    [pushToast, watchJobLive]
+  );
+
+  // Load once at start-up, and again when the person opens a screen that shows jobs.
+  useEffect(() => {
+    void loadJobs(false);
+    const openStreams = watchers.current;
+    return () => {
+      openStreams.forEach((close) => close());
+      openStreams.clear();
+    };
+  }, [loadJobs]);
+
+  useEffect(() => {
+    if (route === 'queue' || route === 'dashboard') void loadJobs(true);
+  }, [route, loadJobs]);
 
   const handleToggleTheme = () => {
     setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
@@ -102,38 +149,35 @@ export default function App() {
     const resolved = url.trim() || SAMPLE_PLAYLIST_URL;
     setGlobalUrl(resolved);
     setRoute(target);
-    pushToast('YouTube link detected', 'Loaded playlist metadata & options');
+    pushToast('YouTube link detected', 'Reading the link…');
   };
 
-  const handleAddToQueue = (job: QueueJob) => {
-    setJobs((prev) => [job, ...prev]);
-    pushToast('Added to Queue', job.title);
-    setRoute('queue');
+  const handleAddToQueue = async (payload: CreateJobPayload) => {
+    try {
+      const job = mapJob(await createJob(payload));
+      setJobs((prev) => upsertJob(prev, job));
+      watchJobLive(job.id);
+      pushToast('Added to Queue', job.title);
+      setRoute('queue');
+    } catch (error) {
+      pushToast('Could not add to queue', errorMessage(error), 'error');
+    }
   };
 
-  const handleUpdateJobState = (id: string, nextState: JobState) => {
-    setJobs((prev) =>
-      prev.map((j) => {
-        if (j.id !== id) return j;
-        return {
-          ...j,
-          state: nextState,
-          speed: nextState === 'running' ? '13.6 MB/s' : '0 B/s',
-          eta: nextState === 'running' ? '00:42' : nextState === 'paused' ? 'Paused' : j.eta,
-          logs: [
-            ...j.logs,
-            nextState === 'running'
-              ? '[nextube] Resumed worker stream'
-              : '[nextube] Paused by user',
-          ],
-        };
-      })
-    );
+  const handleJobAction = async (id: string, action: JobAction) => {
+    try {
+      const job = mapJob(await jobAction(id, action));
+      setJobs((prev) => upsertJob(prev, job));
+      // A retried job is no longer finished, so follow it again.
+      if (action === 'resume' || action === 'retry') watchJobLive(id);
+    } catch (error) {
+      pushToast(`Could not ${action} the job`, errorMessage(error), 'error');
+    }
   };
 
-  const handleCancelJob = (id: string) => {
-    setJobs((prev) => prev.filter((j) => j.id !== id));
-    pushToast('Removed from queue', undefined, 'info');
+  const handleDismissJob = (id: string) => {
+    setDismissedIds((prev) => [...prev, id]);
+    pushToast('Removed from the list', undefined, 'info');
   };
 
   const handleDeleteLibraryItems = (ids: string[]) => {
@@ -150,7 +194,8 @@ export default function App() {
     pushToast('Loaded from History', item.title);
   };
 
-  const activeQueueCount = jobs.filter(
+  const visibleJobs = jobs.filter((j) => !dismissedIds.includes(j.id));
+  const activeQueueCount = visibleJobs.filter(
     (j) => j.state === 'running' || j.state === 'queued' || j.state === 'paused'
   ).length;
 
@@ -159,7 +204,7 @@ export default function App() {
       case 'dashboard':
         return (
           <DashboardScreen
-            jobs={jobs}
+            jobs={visibleJobs}
             libraryItems={libraryItems}
             onNavigate={setRoute}
           />
@@ -207,9 +252,9 @@ export default function App() {
       case 'queue':
         return (
           <QueueScreen
-            jobs={jobs}
-            onUpdateJobState={handleUpdateJobState}
-            onCancelJob={handleCancelJob}
+            jobs={visibleJobs}
+            onJobAction={handleJobAction}
+            onDismissJob={handleDismissJob}
             onNavigate={setRoute}
           />
         );
@@ -281,6 +326,8 @@ export default function App() {
             <div className="flex items-start gap-2.5 min-w-0">
               {toast.variant === 'info' ? (
                 <Info className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" />
+              ) : toast.variant === 'error' || toast.variant === 'warning' ? (
+                <AlertCircle className="w-4 h-4 text-[var(--error)] shrink-0 mt-0.5" />
               ) : (
                 <CheckCircle2 className="w-4 h-4 text-[var(--success)] shrink-0 mt-0.5" />
               )}

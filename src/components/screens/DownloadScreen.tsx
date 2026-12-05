@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
   CheckSquare,
@@ -9,17 +9,16 @@ import {
   Sliders,
   Square,
 } from 'lucide-react';
+import { detectYoutubeUrlType } from '../../data/mockData';
+import { ApiError, inspect } from '../../lib/api';
+import { buildDownloadOptions } from '../../lib/downloadOptions';
+import { CreateJobPayload, InspectResult } from '../../types/nextube';
 import {
-  detectYoutubeUrlType,
-  SAMPLE_PLAYLIST_URL,
-  SAMPLE_PLAYLIST_VIDEOS,
-  THUMBNAILS,
-} from '../../data/mockData';
-import { QueueJob } from '../../types/nextube';
-import {
+  Banner,
   Button,
   Chip,
   SegmentedControl,
+  SkeletonCard,
   StatusBadge,
   Toggle,
 } from '../ui/Primitives';
@@ -27,21 +26,34 @@ import {
 interface DownloadScreenProps {
   url: string;
   onUrlChange: (url: string) => void;
-  onAddToQueue: (job: QueueJob) => void;
+  /** Resolves when the job was created (or the failure was reported to the person). */
+  onAddToQueue: (payload: CreateJobPayload) => Promise<void>;
 }
+
+/** What the screen knows about the pasted link. */
+type InspectState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'ready'; result: InspectResult }
+  | { status: 'error'; message: string };
+
+/** Wait this long after the last keystroke before looking the link up. */
+const INSPECT_DELAY_MS = 500;
 
 export const DownloadScreen: React.FC<DownloadScreenProps> = ({
   url,
   onUrlChange,
   onAddToQueue,
 }) => {
-  const activeUrl = url || SAMPLE_PLAYLIST_URL;
+  const activeUrl = url;
   const detected = detectYoutubeUrlType(activeUrl);
 
-  const [selectedIds, setSelectedIds] = useState<string[]>(['v2', 'v3', 'v4']);
+  const [inspectState, setInspectState] = useState<InspectState>({ status: 'idle' });
+  const [submitting, setSubmitting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [rangeStart, setRangeStart] = useState('1');
-  const [rangeEnd, setRangeEnd] = useState('7');
-  const [sinceDate, setSinceDate] = useState('2025-01-01');
+  const [rangeEnd, setRangeEnd] = useState('');
+  const [sinceDate, setSinceDate] = useState('');
 
   // Options state
   const [quality, setQuality] = useState<'Best' | '1080p' | '720p' | '480p' | '360p'>('1080p');
@@ -57,18 +69,58 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
   const [speedLimit, setSpeedLimit] = useState('Unlimited');
   const [retryPasses, setRetryPasses] = useState('3');
 
+  // Shorts and live tabs only exist for channels; for other links the toggles must not trigger a new lookup.
+  const lookupShorts = detected === 'channel' && includeShorts;
+  const lookupLive = detected === 'channel' && includeLive;
+
+  useEffect(() => {
+    const trimmed = url.trim();
+    if (!trimmed) {
+      setInspectState({ status: 'idle' });
+      return;
+    }
+    const controller = new AbortController();
+    setInspectState({ status: 'loading' });
+    const timer = setTimeout(() => {
+      inspect(trimmed, { includeShorts: lookupShorts, includeLive: lookupLive }, controller.signal)
+        .then((result) => {
+          setInspectState({ status: 'ready', result });
+          // Start with everything ticked except what was downloaded before.
+          setSelectedIds(result.items.filter((v) => !v.alreadyDownloaded).map((v) => v.id));
+        })
+        .catch((error: unknown) => {
+          if (controller.signal.aborted) return;
+          setInspectState({
+            status: 'error',
+            message:
+              error instanceof ApiError || error instanceof Error
+                ? error.message
+                : 'Could not read this link.',
+          });
+        });
+    }, INSPECT_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [url, lookupShorts, lookupLive]);
+
+  const result = inspectState.status === 'ready' ? inspectState.result : null;
+
   const filteredVideos = useMemo(() => {
+    if (!result) return [];
     const start = Math.max(1, parseInt(rangeStart, 10) || 1);
-    const end = Math.max(start, parseInt(rangeEnd, 10) || 999);
-    return SAMPLE_PLAYLIST_VIDEOS.filter((v) => {
+    const end = Math.max(start, parseInt(rangeEnd, 10) || Number.MAX_SAFE_INTEGER);
+    return result.items.filter((v) => {
       if (v.index < start || v.index > end) return false;
-      if (sinceDate && v.publishedAt < sinceDate) return false;
+      // Playlist items often have no upload date; an unknown date is never a reason to hide a video.
+      if (sinceDate && v.publishedAt && v.publishedAt < sinceDate) return false;
       if (!includeShorts && v.isShort) return false;
       if (!includeLive && v.isLive) return false;
       if (skipDownloaded && v.alreadyDownloaded) return false;
       return true;
     });
-  }, [rangeStart, rangeEnd, sinceDate, includeShorts, includeLive, skipDownloaded]);
+  }, [result, rangeStart, rangeEnd, sinceDate, includeShorts, includeLive, skipDownloaded]);
 
   const toggleVideo = (id: string) => {
     setSelectedIds((prev) =>
@@ -92,36 +144,42 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
     );
   };
 
-  const handleQueueSubmit = () => {
-    const count = filteredVideos.filter((v) => selectedIds.includes(v.id)).length || 1;
-    const formatSummary =
-      audioOnly !== 'Off'
-        ? `Audio ${audioOnly}`
-        : `${quality} MP4${subLangs.length ? ` + ${subLangs.join(',')} Subs` : ''}`;
-
-    const newJob: QueueJob = {
-      id: `job-${Date.now().toString().slice(-4)}`,
-      title: `Bro Code / Java Masterclass (${count} selected)`,
-      sourceType:
-        detected === 'channel' ? 'Channel' : detected === 'video' ? 'Video' : 'Playlist',
-      sourceUrl: activeUrl,
-      formatLabel: formatSummary,
-      progress: 4,
-      speed: '12.4 MB/s',
-      eta: '01:12',
-      state: 'running',
-      createdAt: 'Just now',
-      thumbnail: THUMBNAILS.code1,
-      logs: [
-        `[nextube] Queued ${count} item(s) with quality=${quality}, audioOnly=${audioOnly}`,
-        `[yt-dlp] Options: chapters=${embedChapters} tags=${embedTags} retries=${retryPasses} limit=${speedLimit}`,
-        `[download] Starting stream fetch...`,
-      ],
-    };
-    onAddToQueue(newJob);
-  };
-
   const selectedCount = filteredVideos.filter((v) => selectedIds.includes(v.id)).length;
+  const canSubmit = result !== null && selectedCount > 0 && !submitting;
+
+  const handleQueueSubmit = async () => {
+    if (!result || selectedCount === 0 || submitting) return;
+    const options = buildDownloadOptions({
+      kind: result.kind,
+      quality,
+      audioOnly,
+      subLangs,
+      subMode,
+      embedCover,
+      embedChapters,
+      embedTags,
+      includeShorts,
+      includeLive,
+      skipDownloaded,
+      speedLimit,
+      retryPasses,
+      rangeStart,
+      rangeEnd,
+      sinceDate,
+      selectedIds: filteredVideos.filter((v) => selectedIds.includes(v.id)).map((v) => v.id),
+    });
+    setSubmitting(true);
+    try {
+      await onAddToQueue({
+        url: result.url,
+        title: result.title,
+        thumbnail: result.thumbnail,
+        options,
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -136,6 +194,7 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
           size="lg"
           icon={<Download className="w-4 h-4" />}
           onClick={handleQueueSubmit}
+          disabled={!canSubmit}
         >
           Add to queue ({selectedCount})
         </Button>
@@ -152,36 +211,51 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
             placeholder="Paste a YouTube video, playlist, or channel URL..."
             className="tn-input w-full pl-9 pr-28 py-2.5 text-xs sm:text-sm font-mono"
           />
-          <span className="absolute right-2.5 top-1/2 -translate-y-1/2">
-            <StatusBadge tone="cyan" dot>
-              {detected === 'unknown' ? 'PLAYLIST' : detected.toUpperCase()}
-            </StatusBadge>
-          </span>
+          {(result || detected !== 'unknown') && (
+            <span className="absolute right-2.5 top-1/2 -translate-y-1/2">
+              <StatusBadge tone="cyan" dot>
+                {(result ? result.kind : detected).toUpperCase()}
+              </StatusBadge>
+            </span>
+          )}
         </div>
 
         {/* Detected Preview Card */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-3.5 rounded-xl bg-[var(--bg)] border border-[var(--border)]">
-          <img
-            src={THUMBNAILS.code1}
-            alt="Bro Code Java Course"
-            className="w-full sm:w-44 h-26 rounded-lg object-cover border border-[var(--border)] shrink-0"
-          />
-          <div className="flex-1 min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge tone="violet">PLAYLIST</StatusBadge>
-              <span className="text-xs font-mono text-[var(--muted)]">
-                7 videos · 2h 49m total
-              </span>
+        {inspectState.status === 'idle' && (
+          <p className="text-xs text-[var(--muted)]">
+            Paste a link above to see what is in it. Nothing is downloaded until you add it to the queue.
+          </p>
+        )}
+        {inspectState.status === 'loading' && <SkeletonCard />}
+        {inspectState.status === 'error' && (
+          <Banner tone="error" title="Could not read this link" description={inspectState.message} />
+        )}
+        {result && (
+          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-3.5 rounded-xl bg-[var(--bg)] border border-[var(--border)]">
+            {result.thumbnail && (
+              <img
+                src={result.thumbnail}
+                alt={result.title}
+                className="w-full sm:w-44 h-26 rounded-lg object-cover border border-[var(--border)] shrink-0"
+              />
+            )}
+            <div className="flex-1 min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge tone="violet">{result.kind.toUpperCase()}</StatusBadge>
+                <span className="text-xs font-mono text-[var(--muted)]">
+                  {result.itemCount} {result.itemCount === 1 ? 'video' : 'videos'}
+                  {result.truncated && ' (first part shown; the list has more)'}
+                </span>
+              </div>
+              <h2 className="text-base font-semibold truncate">{result.title}</h2>
+              {result.channel && (
+                <p className="text-xs text-[var(--muted)]">
+                  Channel: <span className="text-[var(--text)] font-medium">{result.channel}</span>
+                </p>
+              )}
             </div>
-            <h2 className="text-base font-semibold truncate">
-              Java Full Course for Free (JDK 21 Edition)
-            </h2>
-            <p className="text-xs text-[var(--muted)]">
-              Channel: <span className="text-[var(--text)] font-medium">Bro Code</span> · Updated
-              Jan 2025
-            </p>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Main Split: Video Table + Options Panel */}
@@ -191,7 +265,9 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
           <div className="p-4 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <ListVideo className="w-4 h-4 text-[var(--accent)]" />
-              <span className="text-sm font-semibold">Playlist Items</span>
+              <span className="text-sm font-semibold">
+                {result?.kind === 'channel' ? 'Channel Videos' : result?.kind === 'video' ? 'Video' : 'Playlist Items'}
+              </span>
               <span className="text-xs font-mono text-[var(--muted)]">
                 ({filteredVideos.length} shown)
               </span>
@@ -258,6 +334,15 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)] text-sm">
+                {filteredVideos.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-8 px-4 text-center text-xs text-[var(--muted)]">
+                      {result
+                        ? 'No videos match the current filters.'
+                        : 'The videos will appear here once the link is read.'}
+                    </td>
+                  </tr>
+                )}
                 {filteredVideos.map((v) => {
                   const checked = selectedIds.includes(v.id);
                   return (
@@ -280,17 +365,19 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
                       </td>
                       <td className="py-3 px-3">
                         <div className="flex items-center gap-3">
-                          <img
-                            src={v.thumbnail}
-                            alt={v.title}
-                            className="w-12 h-8 rounded object-cover border border-[var(--border)] shrink-0 hidden sm:block"
-                          />
+                          {v.thumbnail && (
+                            <img
+                              src={v.thumbnail}
+                              alt={v.title}
+                              className="w-12 h-8 rounded object-cover border border-[var(--border)] shrink-0 hidden sm:block"
+                            />
+                          )}
                           <div className="min-w-0">
                             <div className="font-medium text-xs sm:text-sm truncate max-w-[260px] sm:max-w-[340px]">
                               {v.title}
                             </div>
                             <div className="text-[11px] font-mono text-[var(--muted)]">
-                              {v.publishedAt}
+                              {v.publishedAt || '—'}
                               {v.isShort && ' · Short'}
                               {v.isLive && ' · Live'}
                             </div>
@@ -299,11 +386,13 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
                       </td>
                       <td className="py-3 px-3 font-mono text-xs">{v.duration}</td>
                       <td className="py-3 px-3 font-mono text-xs text-[var(--muted)]">
-                        {v.sizeEstimate}
+                        {v.sizeEstimate || '—'}
                       </td>
                       <td className="py-3 px-3">
-                        {v.hasCaptions ? (
-                          <StatusBadge tone="success">EN</StatusBadge>
+                        {v.hasCaptions === null ? (
+                          <StatusBadge tone="neutral">—</StatusBadge>
+                        ) : v.hasCaptions ? (
+                          <StatusBadge tone="success">Yes</StatusBadge>
                         ) : (
                           <StatusBadge tone="neutral">None</StatusBadge>
                         )}
@@ -458,6 +547,7 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
             size="lg"
             icon={<Download className="w-4 h-4" />}
             onClick={handleQueueSubmit}
+            disabled={!canSubmit}
           >
             Add to queue ({selectedCount})
           </Button>

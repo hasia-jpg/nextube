@@ -10,6 +10,7 @@ import {
   Terminal,
   Trash2,
 } from 'lucide-react';
+import type { JobAction } from '../../lib/api';
 import { JobState, NavRoute, QueueJob } from '../../types/nextube';
 import {
   BadgeTone,
@@ -22,22 +23,21 @@ import {
 
 interface QueueScreenProps {
   jobs: QueueJob[];
-  onUpdateJobState: (id: string, nextState: JobState) => void;
-  onCancelJob: (id: string) => void;
+  /** Pause, resume, cancel or retry; the server decides what is allowed. */
+  onJobAction: (id: string, action: JobAction) => void;
+  /** Hides a finished job from this list. */
+  onDismissJob: (id: string) => void;
   onNavigate: (route: NavRoute) => void;
 }
 
 export const QueueScreen: React.FC<QueueScreenProps> = ({
   jobs,
-  onUpdateJobState,
-  onCancelJob,
+  onJobAction,
+  onDismissJob,
   onNavigate,
 }) => {
   const [filter, setFilter] = useState<'all' | JobState>('all');
-  const [expandedLogs, setExpandedLogs] = useState<Record<string, boolean>>({
-    'job-101': true,
-    'job-105': true,
-  });
+  const [expandedLogs, setExpandedLogs] = useState<Record<string, boolean>>({});
 
   const toggleLogs = (id: string) => {
     setExpandedLogs((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -57,6 +57,8 @@ export const QueueScreen: React.FC<QueueScreenProps> = ({
         return 'success';
       case 'failed':
         return 'error';
+      case 'cancelled':
+        return 'neutral';
     }
   };
 
@@ -70,7 +72,7 @@ export const QueueScreen: React.FC<QueueScreenProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">
-          {(['all', 'running', 'queued', 'paused', 'completed', 'failed'] as const).map((st) => (
+          {(['all', 'running', 'queued', 'paused', 'completed', 'failed', 'cancelled'] as const).map((st) => (
             <Chip key={st} selected={filter === st} onClick={() => setFilter(st)}>
               {st.charAt(0).toUpperCase() + st.slice(1)}
             </Chip>
@@ -117,32 +119,32 @@ export const QueueScreen: React.FC<QueueScreenProps> = ({
 
                   {/* Action Controls */}
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {job.state === 'running' && (
+                    {(job.state === 'running' || job.state === 'queued') && (
                       <Button
                         variant="outline"
                         size="sm"
                         icon={<Pause className="w-3.5 h-3.5" />}
-                        onClick={() => onUpdateJobState(job.id, 'paused')}
+                        onClick={() => onJobAction(job.id, 'pause')}
                       >
                         Pause
                       </Button>
                     )}
-                    {(job.state === 'paused' || job.state === 'queued') && (
+                    {job.state === 'paused' && (
                       <Button
                         variant="outline"
                         size="sm"
                         icon={<Play className="w-3.5 h-3.5" />}
-                        onClick={() => onUpdateJobState(job.id, 'running')}
+                        onClick={() => onJobAction(job.id, 'resume')}
                       >
                         Resume
                       </Button>
                     )}
-                    {job.state === 'failed' && (
+                    {(job.state === 'failed' || job.state === 'cancelled') && (
                       <Button
                         variant="outline"
                         size="sm"
                         icon={<RotateCcw className="w-3.5 h-3.5" />}
-                        onClick={() => onUpdateJobState(job.id, 'running')}
+                        onClick={() => onJobAction(job.id, 'retry')}
                       >
                         Retry
                       </Button>
@@ -161,9 +163,15 @@ export const QueueScreen: React.FC<QueueScreenProps> = ({
                       variant="ghost"
                       size="sm"
                       icon={<Trash2 className="w-3.5 h-3.5 text-[var(--error)]" />}
-                      onClick={() => onCancelJob(job.id)}
+                      onClick={() =>
+                        job.state === 'completed' || job.state === 'failed' || job.state === 'cancelled'
+                          ? onDismissJob(job.id)
+                          : onJobAction(job.id, 'cancel')
+                      }
                     >
-                      {job.state === 'completed' ? 'Clear' : 'Cancel'}
+                      {job.state === 'completed' || job.state === 'failed' || job.state === 'cancelled'
+                        ? 'Clear'
+                        : 'Cancel'}
                     </Button>
                   </div>
                 </div>
@@ -178,7 +186,7 @@ export const QueueScreen: React.FC<QueueScreenProps> = ({
                           ? 'error'
                           : job.state === 'completed'
                             ? 'success'
-                            : job.state === 'paused'
+                            : job.state === 'paused' || job.state === 'cancelled'
                               ? 'warning'
                               : 'cyan'
                       }

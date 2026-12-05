@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { mapJob, applyJobEvent, upsertJob, isTerminal, formatCreatedAt, MAX_LOG_LINES } from '../node_modules/.cache/nextube-checks/lib/jobs.js';
+import { buildDownloadOptions, speedLimitFromLabel } from '../node_modules/.cache/nextube-checks/lib/downloadOptions.js';
+import { inspect, jobAction, ApiError } from '../node_modules/.cache/nextube-checks/lib/api.js';
+
+const NOW = Date.parse('2026-12-04T12:00:00Z');
+const dto = (o = {}) => ({ id: 'a1', title: 'T', sourceType: 'Playlist', sourceUrl: 'u', formatLabel: 'f', progress: 37.56789,
+  speed: '--', eta: '--', state: 'running', logs: ['x'], failureReason: null, failureFix: null,
+  createdAt: '2026-12-04T11:55:00Z', finishedAt: null, thumbnail: '', ...o });
+
+// formatCreatedAt
+assert.equal(formatCreatedAt('2026-12-04T11:59:40Z', NOW), 'Just now');
+assert.equal(formatCreatedAt('2026-12-04T11:55:00Z', NOW), '5 min ago');
+assert.equal(formatCreatedAt('2026-12-04T09:00:00Z', NOW), '3 h ago');
+assert.equal(formatCreatedAt('2026-12-01T12:00:00Z', NOW), '3 d ago');
+assert.equal(formatCreatedAt('2026-11-01T12:00:00Z', NOW), '2026-11-01');
+assert.equal(formatCreatedAt('garbage', NOW), 'garbage');
+assert.equal(formatCreatedAt('2026-12-04T12:00:05Z', NOW), 'Just now'); // clock skew never goes negative
+
+// mapJob
+const j = mapJob(dto(), NOW);
+assert.equal(j.progress, 37.6); assert.equal(j.createdAt, '5 min ago'); assert.equal(j.failureReason, undefined);
+assert.equal(mapJob(dto({ progress: 250 }), NOW).progress, 100);
+assert.equal(mapJob(dto({ sourceType: 'Weird' }), NOW).sourceType, 'Video');
+assert.equal(mapJob(dto({ state: 'nonsense' }), NOW).state, 'failed');
+assert.equal(mapJob(dto({ state: 'cancelled', failureReason: 'r', failureFix: 'f' }), NOW).failureFix, 'f');
+
+// events
+let jobs = applyJobEvent([], { type: 'snapshot', job: dto() }, NOW);
+assert.equal(jobs.length, 1);
+jobs = applyJobEvent(jobs, { type: 'progress', jobId: 'a1', progress: 50, speed: '1.0 MiB/s', eta: '00:05' }, NOW);
+assert.deepEqual([jobs[0].progress, jobs[0].speed, jobs[0].eta], [50, '1.0 MiB/s', '00:05']);
+jobs = applyJobEvent(jobs, { type: 'log', jobId: 'a1', line: 'hello' }, NOW);
+assert.equal(jobs[0].logs.at(-1), 'hello');
+jobs = applyJobEvent(jobs, { type: 'state', jobId: 'a1', state: 'paused', progress: 50 }, NOW);
+assert.equal(jobs[0].state, 'paused');
+jobs = applyJobEvent(jobs, { type: 'state', jobId: 'a1', state: 'not-a-state', progress: 50 }, NOW);
+assert.equal(jobs[0].state, 'paused');                       // unknown state ignored
+const before = jobs;
+assert.equal(applyJobEvent(jobs, { type: 'log', jobId: 'zzz', line: 'x' }, NOW)[0], before[0]); // other job untouched
+assert.equal(applyJobEvent(jobs, { type: 'log', jobId: 'zzz', line: 'x' }, NOW).length, 1);      // unknown id ignored
+// log cap
+let big = jobs;
+for (let i = 0; i < MAX_LOG_LINES + 20; i++) big = applyJobEvent(big, { type: 'log', jobId: 'a1', line: 'l' + i }, NOW);
+assert.equal(big[0].logs.length, MAX_LOG_LINES); assert.equal(big[0].logs.at(-1), 'l' + (MAX_LOG_LINES + 19));
+// snapshot replaces an existing job and keeps order
+let two = upsertJob(applyJobEvent([], { type: 'snapshot', job: dto({ id: 'old' }) }, NOW), mapJob(dto({ id: 'new' }), NOW));
+assert.deepEqual(two.map((x) => x.id), ['new', 'old']);
+two = applyJobEvent(two, { type: 'snapshot', job: dto({ id: 'old', state: 'completed' }) }, NOW);
+assert.deepEqual(two.map((x) => [x.id, x.state]), [['new', 'running'], ['old', 'completed']]);
+assert.ok(isTerminal('completed') && isTerminal('failed') && isTerminal('cancelled'));
+assert.ok(!isTerminal('queued') && !isTerminal('running') && !isTerminal('paused'));
+
+// options
+const base = { kind: 'playlist', quality: '720p', audioOnly: 'Off', subLangs: ['en', 'es'], subMode: 'manual', embedCover: false,
+  embedChapters: true, embedTags: false, includeShorts: false, includeLive: false, skipDownloaded: true,
+  speedLimit: 'Unlimited', retryPasses: '3', rangeStart: '1', rangeEnd: '', sinceDate: '', selectedIds: ['a', 'b'] };
+let o = buildDownloadOptions(base);
+assert.deepEqual(o, { quality: '720p', audioOnly: false, audioFormat: 'mp3', subtitleLangs: ['en', 'es'], includeAutoSubs: false,
+  embedChapters: true, embedTags: false, retryPasses: 3, skipDownloaded: true, includeShorts: false, includeLive: false, selectedIds: ['a', 'b'] });
+assert.equal(buildDownloadOptions({ ...base, quality: 'Best' }).quality, 'best');
+o = buildDownloadOptions({ ...base, audioOnly: 'M4A' });
+assert.deepEqual([o.audioOnly, o.audioFormat, o.subtitleLangs], [true, 'm4a', []]);
+assert.equal(buildDownloadOptions({ ...base, subMode: 'auto' }).includeAutoSubs, true);
+assert.equal(buildDownloadOptions({ ...base, embedCover: true }).embedTags, true);          // cover implies tags
+assert.equal(buildDownloadOptions({ ...base, speedLimit: '10 MB/s' }).speedLimit, '10M');
+assert.equal('speedLimit' in buildDownloadOptions(base), false);
+assert.equal(speedLimitFromLabel('2 MB/s'), '2M'); assert.equal(speedLimitFromLabel('500 KB/s'), '500K'); assert.equal(speedLimitFromLabel('Unlimited'), undefined);
+assert.equal(buildDownloadOptions({ ...base, retryPasses: 'x' }).retryPasses, 3);
+assert.equal(buildDownloadOptions({ ...base, sinceDate: '2025-01-31' }).sinceDate, '2025-01-31');
+assert.equal('sinceDate' in buildDownloadOptions({ ...base, sinceDate: '31/01/2025' }), false);
+// ranges
+assert.equal('rangeStart' in buildDownloadOptions(base), false);                               // 1..all = no range
+o = buildDownloadOptions({ ...base, rangeStart: '3', rangeEnd: '10' }); assert.deepEqual([o.rangeStart, o.rangeEnd], [3, 10]);
+o = buildDownloadOptions({ ...base, rangeStart: '1', rangeEnd: '8' }); assert.deepEqual([o.rangeStart, o.rangeEnd], [1, 8]);
+o = buildDownloadOptions({ ...base, rangeStart: '5', rangeEnd: '' }); assert.deepEqual([o.rangeStart, o.rangeEnd], [5, undefined]);
+o = buildDownloadOptions({ ...base, rangeStart: '5', rangeEnd: '2' }); assert.deepEqual([o.rangeStart, o.rangeEnd], [5, 5]);       // end never before start
+o = buildDownloadOptions({ ...base, rangeStart: '0', rangeEnd: '-3' }); assert.equal('rangeStart' in o, false);
+// a single video has no range and no id list
+o = buildDownloadOptions({ ...base, kind: 'video', rangeStart: '3', rangeEnd: '10' });
+assert.equal('rangeStart' in o, false); assert.equal('selectedIds' in o, false);
+
+// api: errors
+const respond = (status, body, json = true) => async () => ({ ok: status < 400, status, json: async () => { if (!json) throw new Error('no json'); return body; } });
+globalThis.fetch = respond(400, { code: 'invalid_options', message: 'quality must be one of [best]' });
+await assert.rejects(inspect('x'), (e) => e instanceof ApiError && e.code === 'invalid_options' && e.message.startsWith('quality') && e.status === 400);
+globalThis.fetch = respond(500, null, false);
+await assert.rejects(inspect('x'), (e) => e.code === 'unavailable' && /port 8080/.test(e.message));
+globalThis.fetch = respond(404, null, false);
+await assert.rejects(jobAction('a', 'pause'), (e) => e.code === 'error' && e.status === 404);
+globalThis.fetch = async () => { throw new TypeError('fetch failed'); };
+await assert.rejects(inspect('x'), (e) => e.code === 'network');
+// request shapes
+let seen;
+globalThis.fetch = async (path, init) => { seen = { path, init }; return { ok: true, status: 200, json: async () => ({}) }; };
+await inspect('https://youtu.be/x', { includeShorts: true });
+assert.equal(seen.path, '/api/inspect'); assert.equal(seen.init.method, 'POST');
+assert.deepEqual(JSON.parse(seen.init.body), { url: 'https://youtu.be/x', includeShorts: true, includeLive: false });
+await jobAction('a/b', 'retry');
+assert.equal(seen.path, '/api/jobs/a%2Fb/retry'); assert.equal(seen.init.method, 'POST');
+console.log('ALL CHECKS PASSED');
