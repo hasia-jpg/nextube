@@ -13,13 +13,13 @@ Version 0.2 · The backend is Java 21 with Spring Boot, in `server/` (see `serve
 | External processes | `ProcessRunner`: no shell, arguments as a list, concurrent stream draining, timeout with kill |
 | Download options | `DownloadOptions` (record, same option names, defaults and validation as the Python schemas; bad values give `invalid_options`, HTTP 400), `DownloadFormats` (quality selectors, speed limit, job label), `DownloadArgs` (options to yt-dlp command-line arguments, no shell). Pure Java in `core` |
 | Formatting | Sizes, speeds, ETAs and `safeName` (folder names that cannot escape the library) added to `Formatting` |
-| Tests | 41 JUnit tests: 22 ported earlier (URLs, inspect mapping, durations, error classification, process runner) plus 19 for download options, formats and arguments. Run here against stand-ins for the Spring, JUnit and Jackson annotations; the Maven build itself and the Spring layer have not been run yet |
+| Download runner | `DownloadRunner` (package `download`, no Spring): builds the yt-dlp command from `DownloadArgs`, runs retry passes, turns `--progress-template` lines (`ProgressLine`) into throttled progress reports, stops on pause or cancel (`JobInterruptedException`), and fails with a classified reason and the last error line (`DownloadFailedException`). `StreamingProcess` runs it for real: no shell, UTF-8, stdout and stderr merged, kills the whole process tree on stop. Not yet connected to a job queue or HTTP |
+| Tests | 66 JUnit tests (a few skip on Windows, and `DownloadRunnerLiveTest` skips unless `NEXTUBE_LIVE` is set): 22 ported earlier (URLs, inspect mapping, durations, error classification, process runner) plus 19 for download options, formats and arguments, and 24 for the progress parser, runner and process streaming. `mvn test` passes on JDK 21 with Spring Boot 4.1.2, and yt-dlp accepted every flag `DownloadArgs` produces (checked by hand against the real tool with Deno installed) |
 
 ## To port from the Python reference
 
 | Feature | Python reference | Notes for the Java port |
 |---|---|---|
-| Download runner | `downloader.py` | Retry passes, progress via `--newline --progress-template` (fields `progress.downloaded_bytes`, `total_bytes`, `total_bytes_estimate`, `speed`, `eta`, `info.playlist_index`, `info.n_entries`), stop on cancel. `DownloadArgs.build` already produces every other option; the runner adds the progress template, then `--` and the URL |
 | Jobs and states | `jobs.py` | `queued`, `running`, `paused`, `completed`, `failed`, `cancelled`; pause, resume, cancel, retry; logs; failure reason and fix. Move to the PostgreSQL job table |
 | Live progress | SSE events: `snapshot`, then `state`, `progress`, `log` | Spring `SseEmitter` |
 | Request validation | `schemas.py` | Bean Validation on request records; same option names |
@@ -38,7 +38,7 @@ Option names (kept identical so the frontend does not change): `quality`, `audio
 
 ## Not built yet
 
-1. Download, job queue, SSE and job control (see the port table).
+1. Job queue, SSE and job control around the download runner (see the port table). Also a Deno check in `/api/system/status`: yt-dlp needs a JavaScript runtime for YouTube, and Docker must install one.
 2. Persistence (PostgreSQL, Flyway) and the job table, so jobs survive restarts and workers can scale.
 3. Accounts, per-user folders, quotas and the cookies upload.
 4. Library endpoints, file listing, signed downloads and ZIP bundles.
