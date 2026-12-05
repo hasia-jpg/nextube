@@ -31,6 +31,10 @@ mvn test
 |---|---|
 | `POST /api/inspect` | Preview a video, playlist or channel without downloading. Body: `{"url": "...", "includeShorts": false, "includeLive": false}` |
 | `GET /api/system/status` | yt-dlp and ffmpeg availability and versions |
+| `POST /api/jobs` | Queue a download. Body: `{"url": "...", "title": "...", "options": {"quality": "720p", "audioOnly": false}}`; only `url` is required |
+| `GET /api/jobs`, `GET /api/jobs/{id}` | List jobs (newest first) or read one |
+| `POST /api/jobs/{id}/pause`, `resume`, `cancel`, `retry` | Job control; a wrong state gives 409 `invalid_state` |
+| `GET /api/jobs/{id}/events` | Server-sent events: `snapshot`, then `state`, `progress`, `log` |
 | `GET /actuator/health` | Liveness check |
 
 Errors always look like `{"code": "private", "message": "This video is private."}`.
@@ -51,6 +55,9 @@ On Windows PowerShell use `curl.exe` and escape the quotes, or use `Invoke-RestM
 | `nextube.ytdlp.timeout-seconds` | 60 | Kill yt-dlp after this long |
 | `nextube.ffmpeg.path` | `ffmpeg` | Executable to run |
 | `nextube.inspect.max-items` | 500 | Cap on videos shown for a playlist or channel |
+| `nextube.data-dir` | `./data` | Where downloads (`library/`) and the already-downloaded lists (`archive/`) are kept |
+| `nextube.jobs.max-concurrent` | 2 | Jobs that run at the same time |
+| `nextube.jobs.max-log-lines` | 500 | Log lines kept per job |
 
 ## Layout
 
@@ -59,6 +66,8 @@ src/main/java/dev/nextube/
   core/      pure logic, no framework: URLs, inspect mapping, download options and yt-dlp arguments, error codes, formatting
   process/   ProcessRunner: external programs without a shell, with timeouts
   ytdlp/     YtDlpClient: builds yt-dlp commands
+  download/  DownloadRunner: one yt-dlp run with retry passes, progress and cancel
+  jobs/      JobManager (queue and states), job endpoints, live events
   inspect/   inspect endpoint and service
   system/    tool status endpoint
   api/       shared error handling

@@ -14,14 +14,14 @@ Version 0.2 · The backend is Java 21 with Spring Boot, in `server/` (see `serve
 | Download options | `DownloadOptions` (record, same option names, defaults and validation as the Python schemas; bad values give `invalid_options`, HTTP 400), `DownloadFormats` (quality selectors, speed limit, job label), `DownloadArgs` (options to yt-dlp command-line arguments, no shell). Pure Java in `core` |
 | Formatting | Sizes, speeds, ETAs and `safeName` (folder names that cannot escape the library) added to `Formatting` |
 | Download runner | `DownloadRunner` (package `download`, no Spring): builds the yt-dlp command from `DownloadArgs`, runs retry passes, turns `--progress-template` lines (`ProgressLine`) into throttled progress reports, stops on pause or cancel (`JobInterruptedException`), and fails with a classified reason and the last error line (`DownloadFailedException`). `StreamingProcess` runs it for real: no shell, UTF-8, stdout and stderr merged, kills the whole process tree on stop. Not yet connected to a job queue or HTTP |
-| Tests | 66 JUnit tests (a few skip on Windows, and `DownloadRunnerLiveTest` skips unless `NEXTUBE_LIVE` is set): 22 ported earlier (URLs, inspect mapping, durations, error classification, process runner) plus 19 for download options, formats and arguments, and 24 for the progress parser, runner and process streaming. `mvn test` passes on JDK 21 with Spring Boot 4.1.2, and yt-dlp accepted every flag `DownloadArgs` produces (checked by hand against the real tool with Deno installed) |
+| Jobs | `JobManager` (package `jobs`, no Spring): states `queued`, `running`, `paused`, `completed`, `failed`, `cancelled`; pause, resume, cancel, retry with the same rules as the Python version (a queued job is paused or cancelled by invalidating its pending run); failure reason and fix (`FailureAdvice`); log cap; throttled progress; at most `nextube.jobs.max-concurrent` jobs at once; live events (`snapshot`, then `state`, `progress`, `log`) through `Subscription`. In memory for now |
+| Job API | `JobsController`: `POST /api/jobs` (201), `GET /api/jobs`, `GET /api/jobs/{id}`, `POST /api/jobs/{id}/pause\|resume\|cancel\|retry`, `GET /api/jobs/{id}/events` (SSE, a ping comment every 15 s, ends when the job completes, fails or is cancelled). Errors: `job_not_found` (404), `invalid_state` (409), `invalid_options` (400), `invalid_url` (400). `JobsConfig` wires the manager to the real runner; downloads go to `nextube.data-dir` (default `./data`, ignored by git) |
+| Tests | 85 JUnit tests (a few skip on Windows, and `DownloadRunnerLiveTest` skips unless `NEXTUBE_LIVE` is set): 22 ported earlier (URLs, inspect mapping, durations, error classification, process runner) plus 19 for download options, formats and arguments, 24 for the progress parser, runner and process streaming, and 19 for jobs and failure advice. The Spring layer of the job API (controller, config, SSE) is compiled but not yet exercised by a test. `mvn test` passes on JDK 21 with Spring Boot 4.1.2, and yt-dlp accepted every flag `DownloadArgs` produces (checked by hand against the real tool with Deno installed) |
 
 ## To port from the Python reference
 
 | Feature | Python reference | Notes for the Java port |
 |---|---|---|
-| Jobs and states | `jobs.py` | `queued`, `running`, `paused`, `completed`, `failed`, `cancelled`; pause, resume, cancel, retry; logs; failure reason and fix. Move to the PostgreSQL job table |
-| Live progress | SSE events: `snapshot`, then `state`, `progress`, `log` | Spring `SseEmitter` |
 | Request validation | `schemas.py` | Bean Validation on request records; same option names |
 | Already-downloaded flags | archive file read in `inspector.py` | Read from the database once downloads are persisted |
 
@@ -38,7 +38,7 @@ Option names (kept identical so the frontend does not change): `quality`, `audio
 
 ## Not built yet
 
-1. Job queue, SSE and job control around the download runner (see the port table). Also a Deno check in `/api/system/status`: yt-dlp needs a JavaScript runtime for YouTube, and Docker must install one.
+1. A Deno check in `/api/system/status`: yt-dlp needs a JavaScript runtime for YouTube, and Docker must install one.
 2. Persistence (PostgreSQL, Flyway) and the job table, so jobs survive restarts and workers can scale.
 3. Accounts, per-user folders, quotas and the cookies upload.
 4. Library endpoints, file listing, signed downloads and ZIP bundles.
