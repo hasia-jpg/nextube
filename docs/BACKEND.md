@@ -29,12 +29,16 @@ Option names (kept identical so the frontend does not change): `quality`, `audio
 
 ## How it maps to the frontend
 
-| Frontend piece | Endpoint | Notes |
+The client code is in `src/lib/`: `api.ts` (calls and the SSE stream), `jobs.ts` (job type mapping and live-event handling), `downloadOptions.ts` (Download screen controls to server options).
+
+| Frontend piece | Endpoint | State |
 |---|---|---|
-| Global link field, Download screen preview | `POST /api/inspect` | Send `url`, optional `includeShorts` and `includeLive`. `hasCaptions` is `null` for playlist items, so the TypeScript type should become `boolean \| null`. Size estimates are empty until computed |
-| "Add to queue" | `POST /api/jobs` | Not yet in Java (see the table above) |
-| Queue screen | `GET /api/jobs`, job actions, `GET /api/jobs/{id}/events` | Not yet in Java. Add `'cancelled'` to the `JobState` type |
-| Settings and Dashboard service panels | `GET /api/system/status` | Replaces the fixed tool versions in the mock data |
+| Download screen preview and video table | `POST /api/inspect` | Connected. Looks the link up 500 ms after typing stops; shows the server's error message when it fails |
+| "Add to queue" | `POST /api/jobs` | Connected. Sends only the videos ticked in the table, the range, the since date and the options |
+| Queue screen | `GET /api/jobs`, `POST /api/jobs/{id}/pause\|resume\|cancel\|retry`, `GET /api/jobs/{id}/events` | Connected. Loads on start-up and when the Queue or Dashboard opens; follows every unfinished job live and closes the stream when the job ends. "Clear" only hides a finished job in the browser (there is no delete endpoint until jobs are stored in PostgreSQL) |
+| Settings and Dashboard service panels | `GET /api/system/status` | `getSystemStatus()` exists in `api.ts`; the screens still show the mock tool versions |
+
+Known gaps: the server has no separate "embed cover art" option, so the Download screen's cover toggle and the tags toggle both switch on `embedTags`; the Library, History, Transcripts, Code extractor and Convert screens still use mock data.
 
 ## Not built yet
 
@@ -50,6 +54,6 @@ Option names (kept identical so the frontend does not change): `quality`, `audio
 
 Differences from the Python option handling, on purpose: `selectedIds` entries must look like video ids (`A-Z a-z 0-9 _ -`), because they are placed in one `--match-filters` regular expression; `sinceDate` must be a real calendar date; the Python API's `match_filter` callback became the CLI filter `id ~= "^(?:a|b)$"`. The failure reason text with a suggested fix (`errors.py`, `classify_error`) is not ported yet; it belongs with the job states.
 
-1. Run `mvn test` and `mvn spring-boot:run` in `server/`, then call `/api/inspect` with a real playlist. If the build fails on a Spring Boot 4 API difference, the most likely places are listed in `server/README.md`.
-2. Port the download options and runner, then the job queue and SSE, using the Python files as the oracle.
-3. Connect the frontend: add `src/lib/api.ts` and replace the mock inspect code first.
+1. Store jobs in PostgreSQL (Flyway), with a delete endpoint, so the queue survives a restart.
+2. Connect the Settings and Dashboard service panels to `GET /api/system/status`, and add a Deno check to it.
+3. Library endpoints (list what is in `data/library`), then accounts, per-user folders and the cookies upload.
