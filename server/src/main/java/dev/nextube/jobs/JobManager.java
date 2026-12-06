@@ -3,6 +3,8 @@ package dev.nextube.jobs;
 import dev.nextube.core.DownloadOptions;
 import dev.nextube.core.FailureAdvice;
 import dev.nextube.core.JobInterruptedException;
+import dev.nextube.core.NextubeException;
+import dev.nextube.core.ReasonCode;
 import dev.nextube.download.DownloadContext;
 import dev.nextube.download.DownloadJob;
 import java.time.Clock;
@@ -33,6 +35,10 @@ import java.util.function.LongSupplier;
  * completed, failed, cancelled; pause, resume, cancel, retry; live events; a limit on how many jobs run at
  * once. State is lost on restart; the PostgreSQL job table replaces the map later.
  *
+ * <p>There are no accounts. Each job belongs to an anonymous owner id (see {@code SessionId}); every
+ * method takes the caller's id, and a job that belongs to someone else is reported as not found. The
+ * number of unfinished jobs is capped per owner and for the whole server.
+ *
  * <p>Every change to a job happens under one lock, and the lock is never held while a runner works.
  * A scheduled run carries a run id; pausing or cancelling a queued job bumps the id, so the pending run
  * finds out it was superseded and does nothing.
@@ -44,11 +50,32 @@ public final class JobManager implements AutoCloseable {
                          String formatLabel, String thumbnail) {
     }
 
+    /**
+     * @param maxConcurrent     jobs that run at the same time
+     * @param maxLogLines       log lines kept per job
+     * @param maxActivePerOwner unfinished (queued, running or paused) jobs one owner may have
+     * @param maxActiveTotal    unfinished jobs the whole server accepts
+     */
+    public record Limits(int maxConcurrent, int maxLogLines, int maxActivePerOwner, int maxActiveTotal) {
+
+        public Limits {
+            if (maxConcurrent < 1 || maxActivePerOwner < 1 || maxActiveTotal < 1) {
+                throw new IllegalArgumentException("limits must be at least 1");
+            }
+            maxLogLines = Math.max(1, maxLogLines);
+        }
+
+        public static Limits defaults() {
+            return new Limits(2, 500, 3, 100);
+        }
+    }
+
     private enum Stop { NONE, PAUSE, CANCEL }
 
     /** Mutable; touched only under {@code lock} (except {@code stopRequested}, which workers read). */
     private static final class Job {
         final String id;
+        final String owner;
         final long sequence;
         final NewJob spec;
         final String createdAt;
@@ -64,8 +91,9 @@ public final class JobManager implements AutoCloseable {
         int runId;
         volatile Stop stopRequested = Stop.NONE;
 
-        Job(String id, long sequence, NewJob spec, String createdAt) {
+        Job(String id, String owner, long sequence, NewJob spec, String createdAt) {
             this.id = id;
+            this.owner = owner;
             this.sequence = sequence;
             this.spec = spec;
             this.createdAt = createdAt;
@@ -74,6 +102,7 @@ public final class JobManager implements AutoCloseable {
 
     private final JobRunner runner;
     private final Semaphore slots;
+    private final Limits limits;
     private final int maxLogLines;
     private final Clock clock;
     private final LongSupplier nanoClock;
@@ -86,19 +115,16 @@ public final class JobManager implements AutoCloseable {
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final Set<CompletableFuture<Void>> tasks = ConcurrentHashMap.newKeySet();
 
-    public JobManager(JobRunner runner, int maxConcurrent, int maxLogLines) {
-        this(runner, maxConcurrent, maxLogLines, Clock.systemUTC(), System::nanoTime,
-                Duration.ofMillis(500));
+    public JobManager(JobRunner runner, Limits limits) {
+        this(runner, limits, Clock.systemUTC(), System::nanoTime, Duration.ofMillis(500));
     }
 
-    JobManager(JobRunner runner, int maxConcurrent, int maxLogLines, Clock clock, LongSupplier nanoClock,
+    JobManager(JobRunner runner, Limits limits, Clock clock, LongSupplier nanoClock,
                Duration progressInterval) {
-        if (maxConcurrent < 1) {
-            throw new IllegalArgumentException("maxConcurrent must be at least 1");
-        }
         this.runner = runner;
-        this.slots = new Semaphore(maxConcurrent);
-        this.maxLogLines = Math.max(1, maxLogLines);
+        this.limits = limits;
+        this.slots = new Semaphore(limits.maxConcurrent());
+        this.maxLogLines = limits.maxLogLines();
         this.clock = clock;
         this.nanoClock = nanoClock;
         this.progressIntervalNanos = progressInterval.toNanos();
@@ -106,35 +132,37 @@ public final class JobManager implements AutoCloseable {
 
     // ---- public API ---------------------------------------------------------------------
 
-    public JobView create(NewJob spec) {
+    public JobView create(String owner, NewJob spec) {
         synchronized (lock) {
+            checkRoomFor(owner);
             Job job = new Job(UUID.randomUUID().toString().replace("-", "").substring(0, 12),
-                    nextSequence++, spec, now());
+                    owner, nextSequence++, spec, now());
             jobs.put(job.id, job);
             schedule(job);
             return view(job);
         }
     }
 
-    public JobView get(String id) {
+    public JobView get(String owner, String id) {
         synchronized (lock) {
-            return view(find(id));
+            return view(find(owner, id));
         }
     }
 
-    /** Newest first. */
-    public List<JobView> list() {
+    /** The owner's jobs, newest first. */
+    public List<JobView> list(String owner) {
         synchronized (lock) {
             return jobs.values().stream()
+                    .filter(j -> j.owner.equals(owner))
                     .sorted(Comparator.comparingLong((Job j) -> j.sequence).reversed())
                     .map(this::view)
                     .toList();
         }
     }
 
-    public JobView pause(String id) {
+    public JobView pause(String owner, String id) {
         synchronized (lock) {
-            Job job = find(id);
+            Job job = find(owner, id);
             switch (job.state) {
                 case RUNNING -> {
                     if (job.stopRequested == Stop.NONE) {
@@ -152,9 +180,9 @@ public final class JobManager implements AutoCloseable {
         }
     }
 
-    public JobView resume(String id) {
+    public JobView resume(String owner, String id) {
         synchronized (lock) {
-            Job job = find(id);
+            Job job = find(owner, id);
             if (job.state != JobState.PAUSED) {
                 throw new InvalidTransitionException("Cannot resume a " + job.state.json() + " job");
             }
@@ -164,9 +192,9 @@ public final class JobManager implements AutoCloseable {
         }
     }
 
-    public JobView cancel(String id) {
+    public JobView cancel(String owner, String id) {
         synchronized (lock) {
-            Job job = find(id);
+            Job job = find(owner, id);
             switch (job.state) {
                 case RUNNING -> {
                     if (job.stopRequested == Stop.NONE) {
@@ -185,12 +213,13 @@ public final class JobManager implements AutoCloseable {
         }
     }
 
-    public JobView retry(String id) {
+    public JobView retry(String owner, String id) {
         synchronized (lock) {
-            Job job = find(id);
+            Job job = find(owner, id);
             if (job.state != JobState.FAILED && job.state != JobState.CANCELLED) {
                 throw new InvalidTransitionException("Cannot retry a " + job.state.json() + " job");
             }
+            checkRoomFor(owner); // a retried job is unfinished again
             job.failureReason = null;
             job.failureFix = null;
             job.finishedAt = null;
@@ -208,9 +237,9 @@ public final class JobManager implements AutoCloseable {
      * Starts listening to a job. The snapshot and the event queue are consistent: every change after the
      * snapshot arrives in the queue. Close the subscription when done.
      */
-    public Subscription subscribe(String id) {
+    public Subscription subscribe(String owner, String id) {
         synchronized (lock) {
-            Job job = find(id);
+            Job job = find(owner, id);
             var queue = bus.subscribe(job.id);
             return new Subscription(view(job), queue, () -> bus.unsubscribe(job.id, queue));
         }
@@ -243,12 +272,39 @@ public final class JobManager implements AutoCloseable {
 
     // ---- internals (call with the lock held unless stated) --------------------------------
 
-    private Job find(String id) {
+    /** A job that belongs to someone else is reported exactly like one that does not exist. */
+    private Job find(String owner, String id) {
         Job job = jobs.get(id);
-        if (job == null) {
+        if (job == null || !job.owner.equals(owner)) {
             throw new JobNotFoundException(id);
         }
         return job;
+    }
+
+    private static boolean unfinished(Job job) {
+        return job.state == JobState.QUEUED || job.state == JobState.RUNNING || job.state == JobState.PAUSED;
+    }
+
+    /** Refuses a new unfinished job when this owner, or the whole server, is at its limit. */
+    private void checkRoomFor(String owner) {
+        int mine = 0;
+        int all = 0;
+        for (Job job : jobs.values()) {
+            if (unfinished(job)) {
+                all++;
+                if (job.owner.equals(owner)) {
+                    mine++;
+                }
+            }
+        }
+        if (mine >= limits.maxActivePerOwner()) {
+            throw new NextubeException(ReasonCode.LIMIT_REACHED, "You already have " + mine
+                    + " downloads in progress. Wait for one to finish, or cancel one, then try again.");
+        }
+        if (all >= limits.maxActiveTotal()) {
+            throw new NextubeException(ReasonCode.LIMIT_REACHED,
+                    "The server is busy right now. Please try again in a few minutes.");
+        }
     }
 
     private String now() {

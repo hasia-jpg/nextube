@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.nextube.core.DownloadOptions;
 import dev.nextube.core.JobInterruptedException;
+import dev.nextube.core.NextubeException;
+import dev.nextube.core.ReasonCode;
 import dev.nextube.jobs.JobEvent.LogEvent;
 import dev.nextube.jobs.JobEvent.ProgressEvent;
 import dev.nextube.jobs.JobEvent.StateEvent;
@@ -27,14 +29,20 @@ class JobManagerTest {
 
     private static final String URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
     private static final Duration WAIT = Duration.ofSeconds(10);
+    private static final String OWNER = "owner-aaaaaaaaaaaaaaaa";
+    private static final String OTHER = "owner-bbbbbbbbbbbbbbbb";
 
     private static JobManager.NewJob job(String title) {
         return new JobManager.NewJob(URL, title, "Video", DownloadOptions.defaults(), "Best quality · MP4", "");
     }
 
     private static JobManager manager(JobRunner runner, int maxConcurrent, int maxLogLines) {
-        return new JobManager(runner, maxConcurrent, maxLogLines, Clock.systemUTC(), System::nanoTime,
-                Duration.ZERO);
+        // generous per-owner and total caps, so these tests are about other things
+        return manager(runner, new JobManager.Limits(maxConcurrent, maxLogLines, 1000, 1000));
+    }
+
+    private static JobManager manager(JobRunner runner, JobManager.Limits limits) {
+        return new JobManager(runner, limits, Clock.systemUTC(), System::nanoTime, Duration.ZERO);
     }
 
     private static void waitFor(BooleanSupplier condition) throws InterruptedException {
@@ -48,7 +56,7 @@ class JobManagerTest {
     }
 
     private static void waitForState(JobManager m, String id, String state) throws InterruptedException {
-        waitFor(() -> m.get(id).state().equals(state));
+        waitFor(() -> m.get(OWNER, id).state().equals(state));
     }
 
     private static List<JobEvent> drain(Subscription s) {
@@ -66,15 +74,15 @@ class JobManagerTest {
             ctx.progress(50, "1.0 MiB/s", "00:05");
             ctx.progress(100, "--", "--");
         }, 2, 500)) {
-            JobView created = m.create(job("T"));
+            JobView created = m.create(OWNER, job("T"));
             assertTrue(created.state().equals("queued") || created.state().equals("running"));
             waitForState(m, created.id(), "running");
-            Subscription sub = m.subscribe(created.id());
+            Subscription sub = m.subscribe(OWNER, created.id());
             assertEquals("running", sub.snapshot().state());
             go.countDown();
             m.awaitIdle(WAIT);
 
-            JobView done = m.get(created.id());
+            JobView done = m.get(OWNER, created.id());
             assertEquals("completed", done.state());
             assertEquals(100.0, done.progress());
             assertTrue(done.logs().contains("start"));
@@ -102,19 +110,19 @@ class JobManagerTest {
                 throw new RuntimeException("ERROR: HTTP Error 403: Forbidden");
             }
         }, 2, 500)) {
-            JobView created = m.create(job("T"));
+            JobView created = m.create(OWNER, job("T"));
             m.awaitIdle(WAIT);
-            JobView failed = m.get(created.id());
+            JobView failed = m.get(OWNER, created.id());
             assertEquals("failed", failed.state());
             assertTrue(failed.failureReason().contains("403"));
             assertFalse(failed.failureFix().isBlank());
             assertTrue(failed.logs().stream().anyMatch(l -> l.startsWith("[error] ERROR: HTTP Error 403")));
             assertTrue(failed.finishedAt() != null);
 
-            m.retry(created.id());
-            assertNull(m.get(created.id()).failureReason());
+            m.retry(OWNER, created.id());
+            assertNull(m.get(OWNER, created.id()).failureReason());
             m.awaitIdle(WAIT);
-            assertEquals("completed", m.get(created.id()).state());
+            assertEquals("completed", m.get(OWNER, created.id()).state());
             assertEquals(List.of(1, 2), attempts);
         }
     }
@@ -129,15 +137,15 @@ class JobManagerTest {
                 throw new JobInterruptedException();
             }
         }, 2, 500)) {
-            String id = m.create(job("T")).id();
+            String id = m.create(OWNER, job("T")).id();
             waitForState(m, id, "running");
-            m.pause(id);
+            m.pause(OWNER, id);
             m.awaitIdle(WAIT);
-            assertEquals("paused", m.get(id).state());
-            assertTrue(m.get(id).logs().contains("[nextube] Pause requested"));
-            m.resume(id);
+            assertEquals("paused", m.get(OWNER, id).state());
+            assertTrue(m.get(OWNER, id).logs().contains("[nextube] Pause requested"));
+            m.resume(OWNER, id);
             m.awaitIdle(WAIT);
-            assertEquals("completed", m.get(id).state());
+            assertEquals("completed", m.get(OWNER, id).state());
         }
     }
 
@@ -149,20 +157,20 @@ class JobManagerTest {
             }
             throw new JobInterruptedException();
         }, 2, 500)) {
-            String id = m.create(job("T")).id();
+            String id = m.create(OWNER, job("T")).id();
             waitForState(m, id, "running");
-            m.cancel(id);
+            m.cancel(OWNER, id);
             m.awaitIdle(WAIT);
-            assertEquals("cancelled", m.get(id).state());
-            assertTrue(m.get(id).finishedAt() != null);
+            assertEquals("cancelled", m.get(OWNER, id).state());
+            assertTrue(m.get(OWNER, id).finishedAt() != null);
 
-            JobView retried = m.retry(id);   // cancelled jobs can be retried
+            JobView retried = m.retry(OWNER, id);   // cancelled jobs can be retried
             assertEquals("queued", retried.state());
             assertEquals(0.0, retried.progress());
             assertNull(retried.finishedAt());
-            m.cancel(id);                    // works whether the retry is still queued or already running
+            m.cancel(OWNER, id);                    // works whether the retry is still queued or already running
             m.awaitIdle(WAIT);
-            assertEquals("cancelled", m.get(id).state());
+            assertEquals("cancelled", m.get(OWNER, id).state());
         }
     }
 
@@ -177,19 +185,19 @@ class JobManagerTest {
                 runsOfB.incrementAndGet();
             }
         }, 1, 500)) {
-            String a = m.create(job("A")).id();
-            String b = m.create(job("B")).id();
+            String a = m.create(OWNER, job("A")).id();
+            String b = m.create(OWNER, job("B")).id();
             waitForState(m, a, "running");
-            assertEquals("queued", m.get(b).state());
-            assertEquals("paused", m.pause(b).state());
+            assertEquals("queued", m.get(OWNER, b).state());
+            assertEquals("paused", m.pause(OWNER, b).state());
             gate.countDown();
             m.awaitIdle(WAIT);
-            assertEquals("completed", m.get(a).state());
-            assertEquals("paused", m.get(b).state());
+            assertEquals("completed", m.get(OWNER, a).state());
+            assertEquals("paused", m.get(OWNER, b).state());
             assertEquals(0, runsOfB.get());
-            m.resume(b);
+            m.resume(OWNER, b);
             m.awaitIdle(WAIT);
-            assertEquals("completed", m.get(b).state());
+            assertEquals("completed", m.get(OWNER, b).state());
             assertEquals(1, runsOfB.get()); // the superseded run never executed
         }
     }
@@ -205,13 +213,13 @@ class JobManagerTest {
                 runsOfB.incrementAndGet();
             }
         }, 1, 500)) {
-            String a = m.create(job("A")).id();
-            String b = m.create(job("B")).id();
+            String a = m.create(OWNER, job("A")).id();
+            String b = m.create(OWNER, job("B")).id();
             waitForState(m, a, "running");
-            assertEquals("cancelled", m.cancel(b).state());
+            assertEquals("cancelled", m.cancel(OWNER, b).state());
             gate.countDown();
             m.awaitIdle(WAIT);
-            assertEquals("cancelled", m.get(b).state());
+            assertEquals("cancelled", m.get(OWNER, b).state());
             assertEquals(0, runsOfB.get());
         }
     }
@@ -227,28 +235,28 @@ class JobManagerTest {
             running.decrementAndGet();
         }, 2, 500)) {
             for (int i = 0; i < 5; i++) {
-                m.create(job("T" + i));
+                m.create(OWNER, job("T" + i));
             }
             m.awaitIdle(WAIT);
             assertEquals(2, peak.get());
-            assertEquals(5, m.list().size());
-            assertTrue(m.list().stream().allMatch(v -> v.state().equals("completed")));
+            assertEquals(5, m.list(OWNER).size());
+            assertTrue(m.list(OWNER).stream().allMatch(v -> v.state().equals("completed")));
         }
     }
 
     @Test
     void invalidTransitionsAndMissingJobs() throws Exception {
         try (JobManager m = manager((j, attempt, ctx) -> { }, 2, 500)) {
-            String id = m.create(job("T")).id();
+            String id = m.create(OWNER, job("T")).id();
             m.awaitIdle(WAIT);
-            assertThrows(InvalidTransitionException.class, () -> m.pause(id));
-            assertThrows(InvalidTransitionException.class, () -> m.resume(id));
-            assertThrows(InvalidTransitionException.class, () -> m.cancel(id));
-            assertThrows(InvalidTransitionException.class, () -> m.retry(id));
+            assertThrows(InvalidTransitionException.class, () -> m.pause(OWNER, id));
+            assertThrows(InvalidTransitionException.class, () -> m.resume(OWNER, id));
+            assertThrows(InvalidTransitionException.class, () -> m.cancel(OWNER, id));
+            assertThrows(InvalidTransitionException.class, () -> m.retry(OWNER, id));
             assertEquals("Cannot pause a completed job",
-                    assertThrows(InvalidTransitionException.class, () -> m.pause(id)).getMessage());
-            assertThrows(JobNotFoundException.class, () -> m.get("nope"));
-            assertThrows(JobNotFoundException.class, () -> m.subscribe("nope"));
+                    assertThrows(InvalidTransitionException.class, () -> m.pause(OWNER, id)).getMessage());
+            assertThrows(JobNotFoundException.class, () -> m.get(OWNER, "nope"));
+            assertThrows(JobNotFoundException.class, () -> m.subscribe(OWNER, "nope"));
         }
     }
 
@@ -259,9 +267,9 @@ class JobManagerTest {
                 ctx.log("line " + i);
             }
         }, 2, 10)) {
-            String id = m.create(job("T")).id();
+            String id = m.create(OWNER, job("T")).id();
             m.awaitIdle(WAIT);
-            List<String> logs = m.get(id).logs();
+            List<String> logs = m.get(OWNER, id).logs();
             assertEquals(10, logs.size());
             assertEquals("[done] Finished", logs.get(logs.size() - 1));
         }
@@ -270,10 +278,10 @@ class JobManagerTest {
     @Test
     void listIsNewestFirst() throws Exception {
         try (JobManager m = manager((j, attempt, ctx) -> { }, 2, 500)) {
-            String first = m.create(job("first")).id();
-            String second = m.create(job("second")).id();
+            String first = m.create(OWNER, job("first")).id();
+            String second = m.create(OWNER, job("second")).id();
             m.awaitIdle(WAIT);
-            assertEquals(List.of(second, first), m.list().stream().map(JobView::id).toList());
+            assertEquals(List.of(second, first), m.list(OWNER).stream().map(JobView::id).toList());
         }
     }
 
@@ -289,10 +297,11 @@ class JobManagerTest {
             ctx.progress(30, "a", "b");   // 600 ms later: kept
             ctx.progress(40, "a", "b");   // same instant: dropped
             ctx.progress(100, "a", "b");  // always kept
-        }, 2, 500, Clock.systemUTC(), () -> clock[0], Duration.ofMillis(500))) {
-            String id = m.create(job("T")).id();
+        }, new JobManager.Limits(2, 500, 1000, 1000), Clock.systemUTC(), () -> clock[0],
+                Duration.ofMillis(500))) {
+            String id = m.create(OWNER, job("T")).id();
             waitForState(m, id, "running");
-            Subscription sub = m.subscribe(id);
+            Subscription sub = m.subscribe(OWNER, id);
             go.countDown();
             m.awaitIdle(WAIT);
             List<Double> percents = drain(sub).stream().filter(e -> e instanceof ProgressEvent)
@@ -309,9 +318,9 @@ class JobManagerTest {
             ctx.progress(-5, "--", "--");
             ctx.progress(250, "--", "--");
         }, 2, 500)) {
-            String id = m.create(job("T")).id();
+            String id = m.create(OWNER, job("T")).id();
             waitForState(m, id, "running");
-            Subscription sub = m.subscribe(id);
+            Subscription sub = m.subscribe(OWNER, id);
             go.countDown();
             m.awaitIdle(WAIT);
             List<Double> percents = drain(sub).stream().filter(e -> e instanceof ProgressEvent)
@@ -324,8 +333,8 @@ class JobManagerTest {
     void theRunnerSeesNoTitleWhenTheTitleIsJustTheLink() throws Exception {
         List<String> seen = Collections.synchronizedList(new ArrayList<>());
         try (JobManager m = manager((j, attempt, ctx) -> seen.add(String.valueOf(j.title())), 2, 500)) {
-            m.create(job(URL));
-            m.create(job("Python for beginners"));
+            m.create(OWNER, job(URL));
+            m.create(OWNER, job("Python for beginners"));
             m.awaitIdle(WAIT);
             assertTrue(seen.contains("null"));
             assertTrue(seen.contains("Python for beginners"));
@@ -336,9 +345,9 @@ class JobManagerTest {
     void subscriptionSnapshotIsTakenTogetherWithRegistration() throws Exception {
         CountDownLatch go = new CountDownLatch(1);
         try (JobManager m = manager((j, attempt, ctx) -> go.await(), 2, 500)) {
-            String id = m.create(job("T")).id();
+            String id = m.create(OWNER, job("T")).id();
             waitForState(m, id, "running");
-            Subscription sub = m.subscribe(id);
+            Subscription sub = m.subscribe(OWNER, id);
             assertEquals("running", sub.snapshot().state());
             assertTrue(sub.events().isEmpty());
             go.countDown();
@@ -358,15 +367,112 @@ class JobManagerTest {
                 ctx.log("line " + i);
             }
         }, 2, 5)) {
-            String id = m.create(job("T")).id();
+            String id = m.create(OWNER, job("T")).id();
             waitForState(m, id, "running");
-            Subscription sub = m.subscribe(id);
+            Subscription sub = m.subscribe(OWNER, id);
             go.countDown();
             m.awaitIdle(WAIT);
             List<JobEvent> events = drain(sub);
             assertEquals(EventBus.QUEUE_CAPACITY, events.size());
             JobEvent last = events.get(events.size() - 1);
             assertTrue(last instanceof StateEvent s && s.state().equals("completed"));
+        }
+    }
+
+    @Test
+    void jobsBelongToTheirOwner() throws Exception {
+        try (JobManager m = manager((j, attempt, ctx) -> { }, 2, 500)) {
+            String id = m.create(OWNER, job("mine")).id();
+            m.awaitIdle(WAIT);
+
+            assertEquals("completed", m.get(OWNER, id).state());
+            assertEquals(1, m.list(OWNER).size());
+
+            // someone else sees nothing, and cannot tell the job exists
+            assertTrue(m.list(OTHER).isEmpty());
+            assertThrows(JobNotFoundException.class, () -> m.get(OTHER, id));
+            assertThrows(JobNotFoundException.class, () -> m.subscribe(OTHER, id));
+            assertThrows(JobNotFoundException.class, () -> m.pause(OTHER, id));
+            assertThrows(JobNotFoundException.class, () -> m.resume(OTHER, id));
+            assertThrows(JobNotFoundException.class, () -> m.cancel(OTHER, id));
+            assertThrows(JobNotFoundException.class, () -> m.retry(OTHER, id));
+            assertEquals("completed", m.get(OWNER, id).state());
+        }
+    }
+
+    @Test
+    void anOwnerCanOnlyHaveSoManyUnfinishedJobs() throws Exception {
+        CountDownLatch gate = new CountDownLatch(1);
+        // jobs wait at the gate but still obey a cancel request, like the real runner
+        try (JobManager m = manager((j, attempt, ctx) -> {
+            while (gate.getCount() > 0) {
+                if (ctx.shouldStop()) {
+                    throw new JobInterruptedException();
+                }
+                Thread.sleep(5);
+            }
+        }, new JobManager.Limits(5, 500, 2, 100))) {
+            String first = m.create(OWNER, job("1")).id();
+            m.create(OWNER, job("2"));
+            NextubeException e = assertThrows(NextubeException.class, () -> m.create(OWNER, job("3")));
+            assertEquals(ReasonCode.LIMIT_REACHED, e.reason());
+            assertTrue(e.getMessage().contains("2 downloads in progress"));
+
+            m.create(OTHER, job("someone else is not affected"));
+
+            m.cancel(OWNER, first);                         // finishing one makes room again
+            waitForState(m, first, "cancelled");
+            m.create(OWNER, job("3"));
+            gate.countDown();
+            m.awaitIdle(WAIT);
+        }
+    }
+
+    @Test
+    void retryingCountsAsUnfinishedAgain() throws Exception {
+        CountDownLatch gate = new CountDownLatch(1);
+        try (JobManager m = manager((j, attempt, ctx) -> {
+            if (j.title().equals("fails")) {
+                throw new RuntimeException("boom");
+            }
+            gate.await(5, TimeUnit.SECONDS);
+        }, new JobManager.Limits(5, 500, 1, 100))) {
+            String failed = m.create(OWNER, job("fails")).id();
+            waitForState(m, failed, "failed");
+            m.create(OWNER, job("blocks"));                  // the only unfinished slot
+            NextubeException e = assertThrows(NextubeException.class, () -> m.retry(OWNER, failed));
+            assertEquals(ReasonCode.LIMIT_REACHED, e.reason());
+            assertEquals("failed", m.get(OWNER, failed).state());   // nothing was changed
+            gate.countDown();
+            m.awaitIdle(WAIT);
+        }
+    }
+
+    @Test
+    void theWholeServerHasALimitToo() throws Exception {
+        CountDownLatch gate = new CountDownLatch(1);
+        try (JobManager m = manager((j, attempt, ctx) -> gate.await(5, TimeUnit.SECONDS),
+                new JobManager.Limits(5, 500, 5, 2))) {
+            m.create(OWNER, job("1"));
+            m.create(OTHER, job("2"));
+            NextubeException e = assertThrows(NextubeException.class,
+                    () -> m.create("owner-cccccccccccccccc", job("3")));
+            assertEquals(ReasonCode.LIMIT_REACHED, e.reason());
+            assertTrue(e.getMessage().contains("busy"));
+            gate.countDown();
+            m.awaitIdle(WAIT);
+        }
+    }
+
+    @Test
+    void finishedJobsDoNotCountTowardTheLimits() throws Exception {
+        try (JobManager m = manager((j, attempt, ctx) -> { }, new JobManager.Limits(2, 500, 1, 1))) {
+            for (int i = 0; i < 5; i++) {
+                String id = m.create(OWNER, job("T" + i)).id();
+                m.awaitIdle(WAIT);
+                assertEquals("completed", m.get(OWNER, id).state());
+            }
+            assertEquals(5, m.list(OWNER).size());
         }
     }
 }

@@ -21,6 +21,15 @@ nextube:
   jobs:
     max-concurrent: 2
     max-log-lines: 500
+    # No accounts, so these caps keep one visitor (or the whole crowd) from filling the server.
+    max-active-per-owner: 3
+    max-active-total: 100
+  limits:
+    inspect-per-minute: 30
+    jobs-per-minute: 10
+    # Behind Vercel or another proxy you control, set NEXTUBE_TRUST_FORWARDED_FOR=true so the limits
+    # count each visitor, not the proxy. Never enable it when clients can reach the server directly.
+    trust-forwarded-for: ${NEXTUBE_TRUST_FORWARDED_FOR:false}
   inspect:
     max-items: 500
   ytdlp:

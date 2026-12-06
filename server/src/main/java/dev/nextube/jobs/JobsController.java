@@ -1,11 +1,14 @@
 package dev.nextube.jobs;
 
+import dev.nextube.api.ClientLimits;
 import dev.nextube.core.DownloadOptions;
 import dev.nextube.core.Formatting;
 import dev.nextube.core.NextubeException;
 import dev.nextube.core.ReasonCode;
+import dev.nextube.core.SessionId;
 import dev.nextube.core.YoutubeUrl;
 import dev.nextube.core.YoutubeUrls;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -19,22 +22,34 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-/** The queue API: create, list, pause, resume, cancel, retry, and live events. */
+/**
+ * The queue API: create, list, pause, resume, cancel, retry, and live events.
+ *
+ * <p>There are no accounts. Every call carries the browser's anonymous id in the
+ * {@code X-Nextube-Session} header (the live-events call may use a {@code session} query parameter
+ * instead, because browsers cannot set headers on an EventSource) and only sees that id's jobs.
+ */
 @RestController
 @RequestMapping("/api/jobs")
 public class JobsController {
 
+    public static final String SESSION_HEADER = "X-Nextube-Session";
+
     private static final long PING_SECONDS = 15;
 
     private final JobManager manager;
+    private final ClientLimits limits;
 
-    public JobsController(JobManager manager) {
+    public JobsController(JobManager manager, ClientLimits limits) {
         this.manager = manager;
+        this.limits = limits;
     }
 
     /**
@@ -50,7 +65,10 @@ public class JobsController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public JobView create(@Valid @RequestBody CreateJobRequest request) {
+    public JobView create(@RequestHeader(name = SESSION_HEADER, required = false) String session,
+                          @Valid @RequestBody CreateJobRequest request, HttpServletRequest http) {
+        String owner = SessionId.require(session, null);
+        limits.checkCreate(http);
         if (request.type() != null && !request.type().equals("download")) {
             throw new NextubeException(ReasonCode.INVALID_OPTIONS, "type must be \"download\"");
         }
@@ -62,38 +80,43 @@ public class JobsController {
         String thumbnail = request.thumbnail() != null && !request.thumbnail().isBlank()
                 ? request.thumbnail()
                 : (source.kind() == YoutubeUrl.Kind.VIDEO ? Formatting.thumbnailFor(source.id()) : "");
-        return manager.create(new JobManager.NewJob(source.url(), title, sourceType(source.kind()), options,
+        return manager.create(owner, new JobManager.NewJob(source.url(), title, sourceType(source.kind()), options,
                 options.formatLabel(), thumbnail));
     }
 
     @GetMapping
-    public List<JobView> list() {
-        return manager.list();
+    public List<JobView> list(@RequestHeader(name = SESSION_HEADER, required = false) String session) {
+        return manager.list(SessionId.require(session, null));
     }
 
     @GetMapping("/{id}")
-    public JobView get(@PathVariable String id) {
-        return manager.get(id);
+    public JobView get(@RequestHeader(name = SESSION_HEADER, required = false) String session,
+                       @PathVariable String id) {
+        return manager.get(SessionId.require(session, null), id);
     }
 
     @PostMapping("/{id}/pause")
-    public JobView pause(@PathVariable String id) {
-        return manager.pause(id);
+    public JobView pause(@RequestHeader(name = SESSION_HEADER, required = false) String session,
+                         @PathVariable String id) {
+        return manager.pause(SessionId.require(session, null), id);
     }
 
     @PostMapping("/{id}/resume")
-    public JobView resume(@PathVariable String id) {
-        return manager.resume(id);
+    public JobView resume(@RequestHeader(name = SESSION_HEADER, required = false) String session,
+                         @PathVariable String id) {
+        return manager.resume(SessionId.require(session, null), id);
     }
 
     @PostMapping("/{id}/cancel")
-    public JobView cancel(@PathVariable String id) {
-        return manager.cancel(id);
+    public JobView cancel(@RequestHeader(name = SESSION_HEADER, required = false) String session,
+                         @PathVariable String id) {
+        return manager.cancel(SessionId.require(session, null), id);
     }
 
     @PostMapping("/{id}/retry")
-    public JobView retry(@PathVariable String id) {
-        return manager.retry(id);
+    public JobView retry(@RequestHeader(name = SESSION_HEADER, required = false) String session,
+                         @PathVariable String id) {
+        return manager.retry(SessionId.require(session, null), id);
     }
 
     /**
@@ -103,8 +126,12 @@ public class JobsController {
      * 15 seconds so proxies do not close an idle connection.
      */
     @GetMapping(path = "/{id}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter events(@PathVariable String id, HttpServletResponse response) {
-        Subscription subscription = manager.subscribe(id); // a missing job is a 404 before any stream starts
+    public SseEmitter events(@RequestHeader(name = SESSION_HEADER, required = false) String sessionHeader,
+                             @RequestParam(name = "session", required = false) String sessionParam,
+                             @PathVariable String id, HttpServletResponse response) {
+        String owner = SessionId.require(sessionHeader, sessionParam);
+        // a missing or foreign job is a 404 before any stream starts
+        Subscription subscription = manager.subscribe(owner, id);
         response.setHeader("Cache-Control", "no-cache");
         response.setHeader("X-Accel-Buffering", "no");
         SseEmitter emitter = new SseEmitter(0L); // no timeout; ends with the job or the client

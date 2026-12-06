@@ -16,10 +16,12 @@ public class JobsConfig {
             @Value("${nextube.ytdlp.path:yt-dlp}") String ytDlpPath,
             @Value("${nextube.data-dir:./data}") String dataDir,
             @Value("${nextube.jobs.max-concurrent:2}") int maxConcurrent,
-            @Value("${nextube.jobs.max-log-lines:500}") int maxLogLines) {
+            @Value("${nextube.jobs.max-log-lines:500}") int maxLogLines,
+            @Value("${nextube.jobs.max-active-per-owner:3}") int maxActivePerOwner,
+            @Value("${nextube.jobs.max-active-total:100}") int maxActiveTotal) {
         DownloadRunner runner = new DownloadRunner(ytDlpPath, new StreamingProcess());
         Path data = Path.of(dataDir).toAbsolutePath().normalize();
         return new JobManager((job, attempt, ctx) -> runner.run(job, ctx, data, null, null),
-                maxConcurrent, maxLogLines);
+                new JobManager.Limits(maxConcurrent, maxLogLines, maxActivePerOwner, maxActiveTotal));
     }
 }
