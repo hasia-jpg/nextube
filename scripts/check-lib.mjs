@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mapJob, applyJobEvent, upsertJob, isTerminal, formatCreatedAt, MAX_LOG_LINES } from '../node_modules/.cache/nextube-checks/lib/jobs.js';
 import { buildDownloadOptions, speedLimitFromLabel } from '../node_modules/.cache/nextube-checks/lib/downloadOptions.js';
-import { inspect, jobAction, ApiError, API_BASE } from '../node_modules/.cache/nextube-checks/lib/api.js';
+import { inspect, jobAction, watchJob, ApiError, API_BASE } from '../node_modules/.cache/nextube-checks/lib/api.js';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
 const dto = (o = {}) => ({ id: 'a1', title: 'T', sourceType: 'Playlist', sourceUrl: 'u', formatLabel: 'f', progress: 37.56789,
@@ -100,4 +100,42 @@ await jobAction('a/b', 'retry');
 assert.equal(seen.path, '/api/jobs/a%2Fb/retry'); assert.equal(seen.init.method, 'POST');
 // no VITE_API_URL here, so requests stay on the same site
 assert.equal(API_BASE, '');
+// ---- session id ----
+const VALID = /^[A-Za-z0-9_-]{16,64}$/;
+const SESSION_URL = '../node_modules/.cache/nextube-checks/lib/session.js';
+const fresh = (n) => import(`${SESSION_URL}?fresh=${n}`);   // a new module instance each time
+const store = new Map();
+globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => void store.set(k, v) };
+
+let sessionModule = await fresh(1);
+const first = sessionModule.getSessionId();
+assert.match(first, VALID);
+assert.equal(sessionModule.getSessionId(), first);                    // stable within a page
+assert.equal(store.get('nextube.session'), first);                    // saved for the next visit
+assert.equal((await fresh(2)).getSessionId(), first);                 // a reload finds the saved id
+store.set('nextube.session', 'not valid!');
+const replaced = (await fresh(3)).getSessionId();                      // a damaged saved value is replaced
+assert.match(replaced, VALID); assert.notEqual(replaced, 'not valid!');
+assert.equal(store.get('nextube.session'), replaced);
+globalThis.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+const inMemory = (await fresh(4)).getSessionId();                      // blocked storage still works
+assert.match(inMemory, VALID);
+assert.equal((await fresh(5)).getSessionId() === inMemory, false);    // but is not remembered across loads
+globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => void store.set(k, v) };
+assert.equal((await fresh(6)).getSessionId(), replaced);                // storage is back: the saved id is found again
+
+// every request carries the id, the stream URL carries it as a query parameter
+const sent = [];
+globalThis.fetch = async (path, init) => { sent.push(init.headers); return { ok: true, status: 200, json: async () => ({}) }; };
+await inspect('https://youtu.be/x');
+await jobAction('abc', 'cancel');
+for (const headers of sent) {
+  assert.match(headers['X-Nextube-Session'], VALID);
+  assert.equal(headers['Content-Type'], 'application/json');
+}
+assert.equal(sent[0]['X-Nextube-Session'], sent[1]['X-Nextube-Session']);
+let streamUrl;
+globalThis.EventSource = class { constructor(u) { streamUrl = u; } addEventListener() {} close() {} };
+watchJob('a/b', () => {});
+assert.match(streamUrl, /^\/api\/jobs\/a%2Fb\/events\?session=[A-Za-z0-9_-]{16,64}$/);
 console.log('ALL CHECKS PASSED');

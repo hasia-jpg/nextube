@@ -1,5 +1,8 @@
 import type { CreateJobPayload, InspectResult } from '../types/nextube';
 import type { JobDto, JobStreamEvent } from './jobs';
+// The .js ending is deliberate: Vite and TypeScript resolve it to session.ts, and the Node check script
+// (pnpm check:lib) runs the compiled output, which needs the ending.
+import { getSessionId, SESSION_HEADER } from './session.js';
 
 /**
  * A failed API call. `code` is the server's machine-readable reason ("private", "invalid_url",
@@ -33,7 +36,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     response = await fetch(API_BASE + path, {
       ...init,
-      headers: { 'Content-Type': 'application/json', ...init?.headers },
+      headers: {
+        'Content-Type': 'application/json',
+        [SESSION_HEADER]: getSessionId(),
+        ...init?.headers,
+      },
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
@@ -99,7 +106,8 @@ export function getSystemStatus(): Promise<SystemStatus> {
 }
 
 /**
- * Follows one job live. The first event is a snapshot, so a dropped connection that the browser
+ * Follows one job live. Browsers cannot set headers on an EventSource, so the session id travels in the
+ * URL here. The first event is a snapshot, so a dropped connection that the browser
  * re-opens simply starts from a fresh snapshot. The server ends the stream when the job completes,
  * fails or is cancelled; close it from the handler at that point, or the browser will reconnect.
  *
@@ -110,7 +118,9 @@ export function watchJob(
   onEvent: (event: JobStreamEvent) => void,
   onClosed?: () => void,
 ): () => void {
-  const source = new EventSource(`${API_BASE}/api/jobs/${encodeURIComponent(id)}/events`);
+  const source = new EventSource(
+    `${API_BASE}/api/jobs/${encodeURIComponent(id)}/events?session=${encodeURIComponent(getSessionId())}`,
+  );
   for (const type of ['snapshot', 'state', 'progress', 'log'] as const) {
     source.addEventListener(type, (message) => {
       try {
