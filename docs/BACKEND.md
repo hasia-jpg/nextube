@@ -2,6 +2,20 @@
 
 Version 0.2 · The backend is Java 21 with Spring Boot, in `server/` (see `server/README.md` to run it). A Python prototype of the download service is kept in `reference/python-server/` as the behavioural reference while features are ported; do not extend it.
 
+## Access model: open to anyone, no accounts
+
+Decision: the app is open to everyone and has no sign-up or login. That works only with these rules, which are built:
+
+- **Anonymous sessions.** Each browser makes a random id (`src/lib/session.ts`), keeps it in localStorage and sends it as the `X-Nextube-Session` header (the live-events call uses a `session` query parameter, because an EventSource cannot set headers). A job belongs to the id that created it. Everyone else gets `404 job_not_found`, the same answer as for a job that does not exist, so ids cannot be probed. The id is the only protection, so it is a random UUID (about 122 random bits). The app does not log it, but the live-events URL contains it, so a proxy's access log may. Clearing site data starts a fresh session and the old jobs can no longer be reached.
+- **Limits per visitor and per server.** At most 3 unfinished downloads per session and 100 on the server (`429 limit_reached`), and per address 30 link lookups and 10 new jobs a minute (`429 rate_limited`). They are settings under `nextube.jobs` and `nextube.limits`. A visitor can make endless session ids, so the per-address limit is the one that matters; it needs the real client address, see `trust-forwarded-for` in `DEPLOYMENT.md`.
+
+Still needed before this is safe to run in public (none of it is built):
+
+1. **Clean-up.** Finished jobs stay in memory, and downloaded files stay on disk, until the server restarts. Both need a retention time.
+2. **Disk limits.** A cap on how much one session and the whole server may store.
+3. **Per-session files.** Downloads are all written to one shared folder. The Library endpoints must serve each session only its own files, through unguessable links.
+4. **Limits on what one job can fetch** (video length, playlist size, total bytes), so one job cannot fill the disk.
+
 ## Built so far (Java)
 
 | Area | State |
@@ -15,7 +29,7 @@ Version 0.2 · The backend is Java 21 with Spring Boot, in `server/` (see `serve
 | Formatting | Sizes, speeds, ETAs and `safeName` (folder names that cannot escape the library) added to `Formatting` |
 | Download runner | `DownloadRunner` (package `download`, no Spring): builds the yt-dlp command from `DownloadArgs`, runs retry passes, turns `--progress-template` lines (`ProgressLine`) into throttled progress reports, stops on pause or cancel (`JobInterruptedException`), and fails with a classified reason and the last error line (`DownloadFailedException`). `StreamingProcess` runs it for real: no shell, UTF-8, stdout and stderr merged, kills the whole process tree on stop. Not yet connected to a job queue or HTTP |
 | Jobs | `JobManager` (package `jobs`, no Spring): states `queued`, `running`, `paused`, `completed`, `failed`, `cancelled`; pause, resume, cancel, retry with the same rules as the Python version (a queued job is paused or cancelled by invalidating its pending run); failure reason and fix (`FailureAdvice`); log cap; throttled progress; at most `nextube.jobs.max-concurrent` jobs at once; live events (`snapshot`, then `state`, `progress`, `log`) through `Subscription`. In memory for now |
-| Job API | `JobsController`: `POST /api/jobs` (201), `GET /api/jobs`, `GET /api/jobs/{id}`, `POST /api/jobs/{id}/pause\|resume\|cancel\|retry`, `GET /api/jobs/{id}/events` (SSE, a ping comment every 15 s, ends when the job completes, fails or is cancelled). Errors: `job_not_found` (404), `invalid_state` (409), `invalid_options` (400), `invalid_url` (400). `JobsConfig` wires the manager to the real runner; downloads go to `nextube.data-dir` (default `./data`, ignored by git) |
+| Job API | Every call needs the session header (see Access model). `JobsController`: `POST /api/jobs` (201), `GET /api/jobs`, `GET /api/jobs/{id}`, `POST /api/jobs/{id}/pause\|resume\|cancel\|retry`, `GET /api/jobs/{id}/events` (SSE, a ping comment every 15 s, ends when the job completes, fails or is cancelled). Errors: `job_not_found` (404), `invalid_state` (409), `invalid_options` (400), `invalid_url` (400). `JobsConfig` wires the manager to the real runner; downloads go to `nextube.data-dir` (default `./data`, ignored by git) |
 | Tests | 85 JUnit tests (a few skip on Windows, and `DownloadRunnerLiveTest` skips unless `NEXTUBE_LIVE` is set): 22 ported earlier (URLs, inspect mapping, durations, error classification, process runner) plus 19 for download options, formats and arguments, 24 for the progress parser, runner and process streaming, and 19 for jobs and failure advice. The Spring layer of the job API (controller, config, SSE) is compiled but not yet exercised by a test. `mvn test` passes on JDK 21 with Spring Boot 4.1.2, and yt-dlp accepted every flag `DownloadArgs` produces (checked by hand against the real tool with Deno installed) |
 
 ## To port from the Python reference
@@ -43,8 +57,8 @@ Known gaps: the server has no separate "embed cover art" option, so the Download
 ## Not built yet
 
 1. A Deno check in `/api/system/status`: yt-dlp needs a JavaScript runtime for YouTube, and Docker must install one.
-2. Persistence (PostgreSQL, Flyway) and the job table, so jobs survive restarts and workers can scale.
-3. Accounts, per-user folders, quotas and the cookies upload.
+2. Persistence (PostgreSQL, Flyway) and the job table, so jobs survive restarts. Worth doing together with the clean-up job above.
+3. The four open-access items listed under "Access model" (clean-up, disk limits, per-session files, per-job limits) and the cookies upload. Accounts are not planned.
 4. Library endpoints, file listing, signed downloads and ZIP bundles.
 5. Transcript, code-extraction (with GitHub links) and conversion jobs, based on the three original tools.
 6. Proxy support per job and the YouTube-blocking mitigations from `ARCHITECTURE.md`.
@@ -56,4 +70,4 @@ Differences from the Python option handling, on purpose: `selectedIds` entries m
 
 1. Store jobs in PostgreSQL (Flyway), with a delete endpoint, so the queue survives a restart.
 2. Connect the Settings and Dashboard service panels to `GET /api/system/status`, and add a Deno check to it.
-3. Library endpoints (list what is in `data/library`), then accounts, per-user folders and the cookies upload.
+3. Library endpoints for each session's own files (list, download, ZIP), with per-session folders, then retention clean-up and disk limits.

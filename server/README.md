@@ -31,7 +31,7 @@ mvn test
 |---|---|
 | `POST /api/inspect` | Preview a video, playlist or channel without downloading. Body: `{"url": "...", "includeShorts": false, "includeLive": false}` |
 | `GET /api/system/status` | yt-dlp and ffmpeg availability and versions |
-| `POST /api/jobs` | Queue a download. Body: `{"url": "...", "title": "...", "options": {"quality": "720p", "audioOnly": false}}`; only `url` is required |
+| `POST /api/jobs` | Queue a download (all `/api/jobs` calls need the header `X-Nextube-Session: <random id of 16 to 64 characters>`; there are no accounts). Body: `{"url": "...", "title": "...", "options": {"quality": "720p", "audioOnly": false}}`; only `url` is required |
 | `GET /api/jobs`, `GET /api/jobs/{id}` | List jobs (newest first) or read one |
 | `POST /api/jobs/{id}/pause`, `resume`, `cancel`, `retry` | Job control; a wrong state gives 409 `invalid_state` |
 | `GET /api/jobs/{id}/events` | Server-sent events: `snapshot`, then `state`, `progress`, `log` |
@@ -59,6 +59,11 @@ On Windows PowerShell use `curl.exe` and escape the quotes, or use `Invoke-RestM
 | `nextube.cors.allowed-origins` | empty | Sites allowed to call the API directly from a browser (environment variable `NEXTUBE_CORS_ORIGINS`); see `docs/DEPLOYMENT.md` |
 | `nextube.jobs.max-concurrent` | 2 | Jobs that run at the same time |
 | `nextube.jobs.max-log-lines` | 500 | Log lines kept per job |
+| `nextube.jobs.max-active-per-owner` | 3 | Unfinished downloads one browser session may have |
+| `nextube.jobs.max-active-total` | 100 | Unfinished downloads the whole server accepts |
+| `nextube.limits.inspect-per-minute` | 30 | Link lookups per address per minute |
+| `nextube.limits.jobs-per-minute` | 10 | New jobs per address per minute |
+| `nextube.limits.trust-forwarded-for` | false (`NEXTUBE_TRUST_FORWARDED_FOR`) | Read the visitor's address from `X-Forwarded-For` (only behind a proxy you control) |
 
 ## Layout
 

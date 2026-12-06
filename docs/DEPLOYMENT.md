@@ -12,7 +12,7 @@ The browser only ever talks to the Vercel address. A rewrite in `vercel.json` fo
 ## Read this first: what a public deployment can and cannot do yet
 
 1. **There is no way to get the downloaded files out of the server.** Downloads are written to the backend's disk (`/data/library`). The endpoints that list files, serve them and build ZIPs are not built yet (see `BACKEND.md`). A deployed instance can fetch media, but you cannot collect it. Today the app is fully useful only when you run both parts on your own computer.
-2. **There are no accounts or limits.** Anyone who learns the backend address, or your Vercel address (the rewrite exposes the API there too), can queue downloads that use your server and bandwidth. Do not publish the address widely, and treat any public deployment as a test.
+2. **There are no accounts, by design.** The app is open to everyone. Each browser gets an anonymous id and sees only its own jobs, and there are limits on downloads per visitor and per server, and on requests per address (see "Access model" in `BACKEND.md`). That limits the damage one visitor can do, but it is not authentication: anyone can still use your server's bandwidth up to those limits. Per-address limits also need the setting described below, or every visitor behind Vercel counts as one address. Clean-up of old files and per-visitor disk limits are not built yet, so the disk fills up over time.
 3. **YouTube often blocks cloud servers.** Requests from data-centre addresses commonly fail with "not a bot" or HTTP 429. The cookies upload and per-job proxy are not built yet. A deployment may work for a while and then stop. Your own computer rarely has this problem.
 4. **Jobs live in memory.** They are lost whenever the backend restarts, until the PostgreSQL job table exists.
 5. **Disk is temporary unless you attach a volume** at `/data`. Without one, restarting the container deletes everything it downloaded.
@@ -40,6 +40,7 @@ The image is built from `server/Dockerfile`. It installs yt-dlp and Deno as the 
 | `PORT` | 8080 | HTTP port; hosts that set it are picked up automatically |
 | `NEXTUBE_DATA_DIR` | `./data` (`/data` in the image) | Downloads (`library/`) and the already-downloaded lists (`archive/`) |
 | `NEXTUBE_CORS_ORIGINS` | empty | Only for the direct-call option below |
+| `NEXTUBE_TRUST_FORWARDED_FOR` | `false` | Set to `true` when the backend sits behind Vercel or another proxy you control, so the per-address limits count each visitor instead of the proxy. Never set it if clients can reach the backend directly: they could send any address and slip past the limit |
 
 ## 2. Point Vercel at the backend
 
