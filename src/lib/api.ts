@@ -17,12 +17,21 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Where the server lives. Empty (the default) means the same site: in development the Vite proxy
+ * forwards /api to the Spring server, and on Vercel a rewrite in vercel.json does. Set VITE_API_URL to
+ * call the server directly instead (it then needs CORS switched on for this site).
+ */
+export const API_BASE: string = (
+  (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_URL ?? ''
+).replace(/\/+$/, '');
+
 const UNREACHABLE = "Can't reach the NexTube server. Check that it is running on port 8080.";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetch(API_BASE + path, {
       ...init,
       headers: { 'Content-Type': 'application/json', ...init?.headers },
     });
@@ -101,7 +110,7 @@ export function watchJob(
   onEvent: (event: JobStreamEvent) => void,
   onClosed?: () => void,
 ): () => void {
-  const source = new EventSource(`/api/jobs/${encodeURIComponent(id)}/events`);
+  const source = new EventSource(`${API_BASE}/api/jobs/${encodeURIComponent(id)}/events`);
   for (const type of ['snapshot', 'state', 'progress', 'log'] as const) {
     source.addEventListener(type, (message) => {
       try {

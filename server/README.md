@@ -50,12 +50,13 @@ On Windows PowerShell use `curl.exe` and escape the quotes, or use `Invoke-RestM
 
 | Property | Default | Meaning |
 |---|---|---|
-| `server.port` | 8080 | HTTP port |
+| `server.port` | 8080 | HTTP port (environment variable `PORT`) |
 | `nextube.ytdlp.path` | `yt-dlp` | Executable to run |
 | `nextube.ytdlp.timeout-seconds` | 60 | Kill yt-dlp after this long |
 | `nextube.ffmpeg.path` | `ffmpeg` | Executable to run |
 | `nextube.inspect.max-items` | 500 | Cap on videos shown for a playlist or channel |
-| `nextube.data-dir` | `./data` | Where downloads (`library/`) and the already-downloaded lists (`archive/`) are kept |
+| `nextube.data-dir` | `./data` (`NEXTUBE_DATA_DIR`) | Where downloads (`library/`) and the already-downloaded lists (`archive/`) are kept |
+| `nextube.cors.allowed-origins` | empty | Sites allowed to call the API directly from a browser (environment variable `NEXTUBE_CORS_ORIGINS`); see `docs/DEPLOYMENT.md` |
 | `nextube.jobs.max-concurrent` | 2 | Jobs that run at the same time |
 | `nextube.jobs.max-log-lines` | 500 | Log lines kept per job |
 

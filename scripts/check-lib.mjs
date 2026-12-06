@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mapJob, applyJobEvent, upsertJob, isTerminal, formatCreatedAt, MAX_LOG_LINES } from '../node_modules/.cache/nextube-checks/lib/jobs.js';
 import { buildDownloadOptions, speedLimitFromLabel } from '../node_modules/.cache/nextube-checks/lib/downloadOptions.js';
-import { inspect, jobAction, ApiError } from '../node_modules/.cache/nextube-checks/lib/api.js';
+import { inspect, jobAction, ApiError, API_BASE } from '../node_modules/.cache/nextube-checks/lib/api.js';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
 const dto = (o = {}) => ({ id: 'a1', title: 'T', sourceType: 'Playlist', sourceUrl: 'u', formatLabel: 'f', progress: 37.56789,
@@ -98,4 +98,6 @@ assert.equal(seen.path, '/api/inspect'); assert.equal(seen.init.method, 'POST');
 assert.deepEqual(JSON.parse(seen.init.body), { url: 'https://youtu.be/x', includeShorts: true, includeLive: false });
 await jobAction('a/b', 'retry');
 assert.equal(seen.path, '/api/jobs/a%2Fb/retry'); assert.equal(seen.init.method, 'POST');
+// no VITE_API_URL here, so requests stay on the same site
+assert.equal(API_BASE, '');
 console.log('ALL CHECKS PASSED');

@@ -48,7 +48,7 @@ Known gaps: the server has no separate "embed cover art" option, so the Download
 4. Library endpoints, file listing, signed downloads and ZIP bundles.
 5. Transcript, code-extraction (with GitHub links) and conversion jobs, based on the three original tools.
 6. Proxy support per job and the YouTube-blocking mitigations from `ARCHITECTURE.md`.
-7. A Dockerfile and CI that runs `mvn verify` and the Python-versus-Java parity checks.
+7. CI that runs `mvn verify` and the Python-versus-Java parity checks. A Dockerfile exists (`server/Dockerfile`, see `DEPLOYMENT.md`) but has not been built or run yet.
 
 ## Suggested next steps
 

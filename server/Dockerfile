@@ -1,0 +1,38 @@
+# Build from the server/ folder:  docker build -t nextube-server server
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /build
+COPY pom.xml .
+RUN mvn -B -q dependency:go-offline
+COPY src ./src
+RUN mvn -B -q -DskipTests package
+
+FROM eclipse-temurin:21-jre
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 ffmpeg curl unzip ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+# yt-dlp: the release file is a Python script. YouTube changes often, so rebuild the image to update it.
+RUN curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
+ && chmod a+rx /usr/local/bin/yt-dlp
+
+# Deno: yt-dlp needs a JavaScript runtime to read YouTube.
+RUN curl -fsSL "https://github.com/denoland/deno/releases/latest/download/deno-$(uname -m)-unknown-linux-gnu.zip" -o /tmp/deno.zip \
+ && unzip -q /tmp/deno.zip -d /usr/local/bin \
+ && rm /tmp/deno.zip \
+ && chmod a+rx /usr/local/bin/deno
+
+RUN useradd --system --create-home --uid 10001 nextube \
+ && mkdir -p /data \
+ && chown nextube /data
+USER nextube
+WORKDIR /app
+COPY --from=build /build/target/*.jar app.jar
+
+# Downloads and the already-downloaded lists live in /data: mount a volume there or they are lost on restart.
+ENV NEXTUBE_DATA_DIR=/data \
+    JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
+VOLUME /data
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s \
+  CMD curl -fsS "http://localhost:${PORT:-8080}/actuator/health" || exit 1
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
