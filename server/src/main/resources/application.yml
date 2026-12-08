@@ -21,7 +21,7 @@ nextube:
   retention:
     hours: ${NEXTUBE_RETENTION_HOURS:24}                          # finished jobs and their files are kept this long
     sweep-minutes: 10
-    orphan-grace-minutes: 60            # folders no job points at (for example after a restart)
+    orphan-grace-minutes: 15            # folders no job points at; with no database every one left by a restart is garbage
   # Secret for signing download links (at least 16 characters). If empty a random one is made at start-up,
   # which is fine for one server: links last 10 minutes and simply stop working after a restart.
   download-secret: ${NEXTUBE_DOWNLOAD_SECRET:}

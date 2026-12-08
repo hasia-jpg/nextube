@@ -24,6 +24,19 @@ public final class ToolVersions {
         return null;
     }
 
+    /** Deno's first line looks like {@code deno 2.1.4 (stable, release, x86_64-pc-windows-msvc)}. */
+    public static String deno(String output) {
+        String line = firstLine(output);
+        if (line == null) {
+            return null;
+        }
+        String[] parts = line.split("\\s+");
+        if (parts.length >= 2 && parts[0].equals("deno")) {
+            return parts[1];
+        }
+        return null;
+    }
+
     private static String firstLine(String output) {
         if (output == null) {
             return null;

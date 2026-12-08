@@ -49,7 +49,7 @@ public class StorageConfig {
             JobStorage storage,
             @Value("${nextube.retention.hours:24}") int retentionHours,
             @Value("${nextube.retention.sweep-minutes:10}") int sweepMinutes,
-            @Value("${nextube.retention.orphan-grace-minutes:60}") int orphanGraceMinutes,
+            @Value("${nextube.retention.orphan-grace-minutes:15}") int orphanGraceMinutes,
             @Value("${nextube.storage.max-total-bytes:21474836480}") long maxTotalBytes) {
         return new Janitor(jobs, storage,
                 new Janitor.Settings(Duration.ofHours(retentionHours), Duration.ofMinutes(sweepMinutes),

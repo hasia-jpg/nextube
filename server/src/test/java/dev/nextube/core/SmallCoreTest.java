@@ -48,6 +48,9 @@ class SmallCoreTest {
         assertEquals("n6.0-5", ToolVersions.ffmpeg("ffmpeg version n6.0-5 Copyright"));
         assertNull(ToolVersions.ffmpeg("not ffmpeg"));
         assertNull(ToolVersions.ffmpeg(null));
+        assertEquals("2.1.4", ToolVersions.deno("deno 2.1.4 (stable, release, x86_64-pc-windows-msvc)\nv8 13.0.245.12\ntypescript 5.6.2"));
+        assertNull(ToolVersions.deno("not deno"));
+        assertNull(ToolVersions.deno(null));
     }
 
     @Test
