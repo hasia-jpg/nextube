@@ -9,13 +9,14 @@ Nextube has two parts that are deployed separately:
 
 The browser only ever talks to the Vercel address. A rewrite in `vercel.json` forwards `/api/...` to the backend, so there is no cross-site traffic and no CORS to configure.
 
-## Read this first: what a public deployment can and cannot do yet
+## Read this first: what a public deployment can and cannot do
 
-1. **There is no way to get the downloaded files out of the server.** Downloads are written to the backend's disk (`/data/library`). The endpoints that list files, serve them and build ZIPs are not built yet (see `BACKEND.md`). A deployed instance can fetch media, but you cannot collect it. Today the app is fully useful only when you run both parts on your own computer.
-2. **There are no accounts, by design.** The app is open to everyone. Each browser gets an anonymous id and sees only its own jobs, and there are limits on downloads per visitor and per server, and on requests per address (see "Access model" in `BACKEND.md`). That limits the damage one visitor can do, but it is not authentication: anyone can still use your server's bandwidth up to those limits. Per-address limits also need the setting described below, or every visitor behind Vercel counts as one address. Clean-up of old files and per-visitor disk limits are not built yet, so the disk fills up over time.
+1. **Results are delivered, then deleted.** Finished downloads appear in the Queue screen's Files panel with a download link for each file and one for everything as a ZIP. Links work for 10 minutes and the panel renews them. Each visitor's files are kept apart (see "Files" in `BACKEND.md`) and are deleted 24 hours after the job finishes, or sooner when the disk is full.
+2. **There are no accounts, by design.** The app is open to everyone. Each browser gets an anonymous id and sees only its own jobs and files. Limits keep one visitor from using up the server: 3 unfinished downloads each, 100 videos, 1 GiB per file and 2 GiB per job, 3 GiB of stored files each and 20 GiB overall, and per address 30 link lookups and 10 new jobs a minute. This is damage limitation, not authentication: anyone can still use your bandwidth up to those limits. The per-address limits also need `NEXTUBE_TRUST_FORWARDED_FOR=true` behind Vercel (below), or every visitor counts as one address.
 3. **YouTube often blocks cloud servers.** Requests from data-centre addresses commonly fail with "not a bot" or HTTP 429. The cookies upload and per-job proxy are not built yet. A deployment may work for a while and then stop. Your own computer rarely has this problem.
-4. **Jobs live in memory.** They are lost whenever the backend restarts, until the PostgreSQL job table exists.
-5. **Disk is temporary unless you attach a volume** at `/data`. Without one, restarting the container deletes everything it downloaded.
+4. **Jobs live in memory.** After a restart the queue is empty and earlier results can no longer be reached; their files are removed about an hour later.
+5. **Disk is temporary unless you attach a volume** at `/data`. Without one, restarting the container deletes everything. With one, the clean-up still keeps it within the limits above.
+6. **You are the host of what people download.** An open service that fetches YouTube videos for strangers raises questions about YouTube's terms and about copyright, and the files sit on your disk, even if only for a day. I am not a lawyer; check the rules that apply to you before you publish the address.
 
 ## 1. Backend
 
@@ -40,6 +41,16 @@ The image is built from `server/Dockerfile`. It installs yt-dlp and Deno as the 
 | `PORT` | 8080 | HTTP port; hosts that set it are picked up automatically |
 | `NEXTUBE_DATA_DIR` | `./data` (`/data` in the image) | Downloads (`library/`) and the already-downloaded lists (`archive/`) |
 | `NEXTUBE_CORS_ORIGINS` | empty | Only for the direct-call option below |
+| `NEXTUBE_DOWNLOAD_SECRET` | random at start-up | At least 16 characters; signs the download links. Leave empty for one server (links last 10 minutes and just stop working after a restart); set it if you ever run more than one backend |
+| `NEXTUBE_RETENTION_HOURS` | 24 | How long finished jobs and their files are kept |
+| `NEXTUBE_MAX_SESSION_BYTES` | 3221225472 (3 GiB) | Stored files per visitor |
+| `NEXTUBE_MAX_TOTAL_BYTES` | 21474836480 (20 GiB) | Stored files overall; the oldest finished jobs are deleted past this. Set it below the size of your volume |
+| `NEXTUBE_MAX_ACTIVE_PER_VISITOR` | 3 | Unfinished downloads per visitor |
+| `NEXTUBE_MAX_ACTIVE_TOTAL` | 100 | Unfinished downloads on the server |
+| `NEXTUBE_MAX_ITEMS_PER_JOB` | 100 | Videos one download may fetch |
+| `NEXTUBE_MAX_FILE_SIZE_BYTES` | 1073741824 (1 GiB) | One file |
+| `NEXTUBE_MAX_DURATION_SECONDS` | 14400 (4 h) | One video; live streams are skipped |
+| `NEXTUBE_MAX_JOB_BYTES` | 2147483648 (2 GiB) | Everything one job writes |
 | `NEXTUBE_TRUST_FORWARDED_FOR` | `false` | Set to `true` when the backend sits behind Vercel or another proxy you control, so the per-address limits count each visitor instead of the proxy. Never set it if clients can reach the backend directly: they could send any address and slip past the limit |
 
 ## 2. Point Vercel at the backend
@@ -72,7 +83,8 @@ The site is marked `noindex` (`.figma/make/site.json`), so search engines are to
 1. Open the Vercel address and the browser developer tools (Network tab).
 2. Paste a playlist link on the Download screen. `POST /api/inspect` should answer 200 with the playlist.
 3. Add a small audio-only job. On the Queue screen the progress should move. In the Network tab the `events` request stays open and shows events arriving.
-4. Look on the backend: the file appears under `/data/library/`.
+4. When the job completes, click **Files** on its card: the file should be listed with a Download link. Also try **Download all as ZIP** on a job with two or more files, and **Delete**, which removes the job and its files.
+5. Look on the backend: the file appears under `/data/sessions/<long hash>/<job id>/files/`.
 
 Vercel proxies the live event stream as long as the backend keeps sending data at least every 120 seconds. The server sends a ping every 15 seconds, so this should hold, but it is worth watching in step 3.
 
