@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { LibraryItem, NavRoute, QueueJob } from '../../types/nextube';
 import { Button, ProgressBar, StatusBadge } from '../ui/Primitives';
+import { useSystemStatus } from '../../lib/useSystemStatus';
 
 interface DashboardScreenProps {
   jobs: QueueJob[];
@@ -24,6 +25,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   libraryItems,
   onNavigate,
 }) => {
+  const system = useSystemStatus();
+  const tools = system.phase === 'ready' ? system.status : null;
   const activeJobs = jobs.filter(
     (j) => j.state === 'running' || j.state === 'queued' || j.state === 'paused'
   );
@@ -107,11 +110,14 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge tone="success" dot>
-            yt-dlp up to date (2025.02)
+          <StatusBadge tone={tools ? (tools.ytDlpReady ? 'success' : 'error') : 'neutral'} dot>
+            {tools ? (tools.ytDlpReady ? `yt-dlp ${tools.ytDlpVersion}` : 'yt-dlp missing') : 'yt-dlp --'}
           </StatusBadge>
-          <StatusBadge tone="cyan" dot>
-            ffmpeg ready (v7.1)
+          <StatusBadge tone={tools ? (tools.ffmpegReady ? 'cyan' : 'error') : 'neutral'} dot>
+            {tools ? (tools.ffmpegReady ? `ffmpeg ${tools.ffmpegVersion}` : 'ffmpeg missing') : 'ffmpeg --'}
+          </StatusBadge>
+          <StatusBadge tone={tools ? (tools.denoReady ? 'cyan' : 'error') : 'neutral'} dot>
+            {tools ? (tools.denoReady ? `Deno ${tools.denoVersion}` : 'Deno missing') : 'Deno --'}
           </StatusBadge>
         </div>
       </div>

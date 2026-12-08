@@ -32,7 +32,6 @@ interface LandingPageProps {
   onUrlChange: (url: string) => void;
   onDetectAndGo: (url: string) => void;
   onNavigate: (route: NavRoute) => void;
-  onOpenAuth: () => void;
 }
 
 const JOB_LOG_FRAMES = [
@@ -55,7 +54,7 @@ const JOB_LOG_FRAMES = [
     '▶ Convert · lecture-09.mp4 → MP3 · 192 kbps',
     '› [convert] Audio stream -> MP3 (192 kbps, 48 kHz stereo)',
     '› [estimate] 510 MB (MP4) → 45.8 MB (MP3) — 91% smaller for commute study',
-    '› [done] Saved to your Library: MIT OCW / lecture-09.mp3 ✓',
+    '› [done] Ready to download: MIT OCW / lecture-09.mp3 ✓',
   ],
 ];
 
@@ -66,7 +65,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onUrlChange,
   onDetectAndGo,
   onNavigate,
-  onOpenAuth,
 }) => {
   const [frameIdx, setFrameIdx] = useState(0);
   const [visibleLines, setVisibleLines] = useState(1);
@@ -208,8 +206,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     },
     {
       num: '03',
-      title: 'Study from your Library',
-      desc: 'Every video, Markdown transcript, and extracted source file lands in organized playlist folders you can download to study offline.',
+      title: 'Download and study offline',
+      desc: 'Every video, Markdown transcript, and extracted source file is ready to download as a single file or one ZIP, kept for 24 hours.',
     },
   ];
 
@@ -274,15 +272,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </span>
             </button>
             <Button
-              variant="outline"
-              size="sm"
-              onClick={onOpenAuth}
-              className="nav-item-in hidden sm:inline-flex bg-[var(--bg)]/60"
-              style={{ animationDelay: '460ms' }}
-            >
-              Sign in
-            </Button>
-            <Button
               size="sm"
               onClick={() => onNavigate('dashboard')}
               className="nav-item-in nav-shimmer group relative overflow-hidden"
@@ -327,7 +316,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               {[
                 ...navLinks.map((l) => ({ ...l, action: undefined as undefined | (() => void) })),
                 { id: 'design-system', label: 'Design System', action: () => onNavigate('design-system') },
-                { id: 'sign-in', label: 'Sign in', action: onOpenAuth },
               ].map((item, i) => (
                 <a
                   key={item.id}
@@ -468,11 +456,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <Cpu className="w-3.5 h-3.5 text-[var(--accent)]" />
-                Cloud FFmpeg conversion
+                FFmpeg conversion on the server
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <HardDrive className="w-3.5 h-3.5 text-[var(--secondary)]" />
-                Personal cloud Library
+                No sign-up · files kept 24 h
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <FileCode2 className="w-3.5 h-3.5 text-[var(--warning)]" />

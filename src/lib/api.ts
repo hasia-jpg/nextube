@@ -115,6 +115,8 @@ export interface SystemStatus {
   ytDlpVersion: string | null;
   ffmpegReady: boolean;
   ffmpegVersion: string | null;
+  denoReady: boolean;
+  denoVersion: string | null;
 }
 
 export function getSystemStatus(): Promise<SystemStatus> {

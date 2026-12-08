@@ -5,10 +5,10 @@ import {
   Shield,
   Trash2,
   Upload,
-  User,
   Wrench,
 } from 'lucide-react';
 import { ThemeMode } from '../../types/nextube';
+import { useSystemStatus } from '../../lib/useSystemStatus';
 import {
   Button,
   Chip,
@@ -20,17 +20,14 @@ import {
 interface SettingsScreenProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
-  onOpenAuth: () => void;
   onToast: (title: string, description?: string) => void;
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   theme,
   onToggleTheme,
-  onOpenAuth,
   onToast,
 }) => {
-  const [folderTemplate, setFolderTemplate] = useState('{Channel}/{Playlist}');
   const [defaultQuality, setDefaultQuality] = useState<'Best' | '1080p' | '720p'>('1080p');
   const [prefLangs, setPrefLangs] = useState<string[]>(['en', 'en-US']);
   const [cookiesUploaded, setCookiesUploaded] = useState(true);
@@ -38,7 +35,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [proxyUrl, setProxyUrl] = useState('');
   const [notifyDone, setNotifyDone] = useState(true);
   const [notifyErrors, setNotifyErrors] = useState(true);
-  const ytDlpVersion = '2025.02.24';
+  const system = useSystemStatus();
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -49,49 +46,29 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </p>
       </div>
 
-      {/* Account & Theme */}
+      {/* Appearance */}
       <div className="tn-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[var(--elevated)] border border-[var(--border)] flex items-center justify-center text-[var(--accent)]">
-            <User className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="text-sm font-semibold">alex.dev</div>
-            <div className="text-xs text-[var(--muted)]">Learner account · Preferences saved to your account</div>
+        <div>
+          <div className="text-sm font-semibold">Appearance</div>
+          <div className="text-xs text-[var(--muted)]">
+            No account needed. Your theme is kept in this browser only.
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <SegmentedControl
-            size="sm"
-            value={theme}
-            onChange={() => onToggleTheme()}
-            options={[
-              { label: 'Dark', value: 'dark' },
-              { label: 'Light', value: 'light' },
-            ]}
-          />
-          <Button variant="outline" size="sm" onClick={onOpenAuth}>
-            Account &amp; Onboarding
-          </Button>
-        </div>
+        <SegmentedControl
+          size="sm"
+          value={theme}
+          onChange={() => onToggleTheme()}
+          options={[
+            { label: 'Dark', value: 'dark' },
+            { label: 'Light', value: 'light' },
+          ]}
+        />
       </div>
 
       {/* Default Output & Quality */}
       <div className="tn-card p-5 space-y-4">
-        <h2 className="text-base font-semibold">Library Layout &amp; Language</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="text-xs text-[var(--muted)] block mb-1.5">Library Folder Layout</label>
-            <input
-              type="text"
-              value={folderTemplate}
-              onChange={(e) => setFolderTemplate(e.target.value)}
-              className="tn-input w-full px-3 py-2 text-xs sm:text-sm font-mono"
-            />
-            <p className="text-[11px] text-[var(--muted)] mt-1">
-              Files are organised in your Library with this pattern.
-            </p>
-          </div>
+        <h2 className="text-base font-semibold">Defaults &amp; Language</h2>
+        <div className="grid grid-cols-1 gap-4">
           <div>
             <label className="text-xs text-[var(--muted)] block mb-1.5">Default Video Quality</label>
             <SegmentedControl
@@ -147,7 +124,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           <Shield className="w-4 h-4 text-[var(--success)] shrink-0 mt-0.5" />
           <span>
             <strong className="text-[var(--text)]">Privacy note:</strong> Your cookies.txt is
-            encrypted on our servers, used only to run your own jobs, and never logged. Cookies
+            used only to run your own jobs, kept for the length of the job, and never logged. Cookies
             give access to a YouTube account, so consider using a secondary account. You can
             delete the file at any time.
           </span>
@@ -164,7 +141,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               onClick={() => {
                 setCookiesUploaded(true);
                 setCookiesName('youtube_cookies.txt (4.2 KB)');
-                onToast('cookies.txt uploaded', 'Encrypted and saved to your account');
+                onToast('cookies.txt uploaded', 'Used only for your own downloads');
               }}
             >
               Upload cookies.txt
@@ -176,7 +153,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 icon={<Trash2 className="w-3.5 h-3.5" />}
                 onClick={() => {
                   setCookiesUploaded(false);
-                  onToast('Cookies deleted', 'Your cookies.txt was removed from our servers');
+                  onToast('Cookies deleted', 'Your cookies.txt was removed');
                 }}
               >
                 Delete cookies
@@ -228,25 +205,35 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         <p className="text-xs text-[var(--muted)]">
           These tools run on Nextube servers and are kept up to date for you.
         </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="p-4 rounded-xl bg-[var(--bg)] border border-[var(--border)] flex items-center justify-between gap-3">
-            <div>
-              <div className="text-sm font-semibold font-mono">yt-dlp</div>
-              <div className="text-xs font-mono text-[var(--success)] flex items-center gap-1 mt-0.5">
-                <CheckCircle2 className="w-3.5 h-3.5" /> v{ytDlpVersion}
+        {system.phase === 'unreachable' && (
+          <p className="text-xs text-[var(--error)]">
+            Could not reach the Nextube server, so tool status is unknown.
+          </p>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {(
+            [
+              ['yt-dlp', system.phase === 'ready' ? system.status.ytDlpReady : null, system.phase === 'ready' ? system.status.ytDlpVersion : null],
+              ['ffmpeg', system.phase === 'ready' ? system.status.ffmpegReady : null, system.phase === 'ready' ? system.status.ffmpegVersion : null],
+              ['Deno', system.phase === 'ready' ? system.status.denoReady : null, system.phase === 'ready' ? system.status.denoVersion : null],
+            ] as const
+          ).map(([name, ready, version]) => (
+            <div
+              key={name}
+              className="p-4 rounded-xl bg-[var(--bg)] border border-[var(--border)] flex items-center justify-between gap-3"
+            >
+              <div>
+                <div className="text-sm font-semibold font-mono">{name}</div>
+                <div className="text-xs font-mono text-[var(--muted)] flex items-center gap-1 mt-0.5">
+                  {ready ? <CheckCircle2 className="w-3.5 h-3.5 text-[var(--success)]" /> : null}
+                  {ready ? `v${version}` : '--'}
+                </div>
               </div>
+              <StatusBadge tone={ready ? 'success' : ready === false ? 'error' : 'neutral'}>
+                {ready ? 'Ready' : ready === false ? 'Missing' : 'Checking'}
+              </StatusBadge>
             </div>
-            <StatusBadge tone="success">Up to date</StatusBadge>
-          </div>
-          <div className="p-4 rounded-xl bg-[var(--bg)] border border-[var(--border)] flex items-center justify-between gap-3">
-            <div>
-              <div className="text-sm font-semibold font-mono">ffmpeg</div>
-              <div className="text-xs font-mono text-[var(--accent)] flex items-center gap-1 mt-0.5">
-                <CheckCircle2 className="w-3.5 h-3.5" /> v7.1.0 (libmp3lame, libvpx)
-              </div>
-            </div>
-            <StatusBadge tone="success">Ready</StatusBadge>
-          </div>
+          ))}
         </div>
       </div>
     </div>

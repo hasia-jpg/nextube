@@ -18,7 +18,7 @@ import {
   Sparkles,
   Sun,
 } from 'lucide-react';
-import { detectYoutubeUrlType, THUMBNAILS } from '../../data/mockData';
+import { detectYoutubeUrlType } from '../../data/mockData';
 import { NavRoute, ThemeMode } from '../../types/nextube';
 import { Logo } from '../ui/Logo';
 import { StatusBadge } from '../ui/Primitives';
@@ -32,7 +32,6 @@ interface AppShellProps {
   onGlobalUrlChange: (url: string) => void;
   onSubmitGlobalUrl: (url: string, target?: NavRoute) => void;
   queueBadgeCount: number;
-  onOpenAuth: () => void;
   children: React.ReactNode;
 }
 
@@ -52,7 +51,6 @@ export const AppShell: React.FC<AppShellProps> = ({
   onGlobalUrlChange,
   onSubmitGlobalUrl,
   queueBadgeCount,
-  onOpenAuth,
   children,
 }) => {
   const [notifOpen, setNotifOpen] = useState(false);
@@ -282,21 +280,6 @@ export const AppShell: React.FC<AppShellProps> = ({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={onOpenAuth}
-              title="Account & Sign in"
-              className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--elevated)] hover:border-[var(--border-strong)] transition-colors cursor-pointer tn-focus"
-            >
-              <img
-                src={THUMBNAILS.avatar}
-                alt="Developer avatar"
-                className="w-6 h-6 rounded-md object-cover"
-              />
-              <span className="hidden lg:inline text-xs font-medium text-[var(--text)]">
-                alex.dev
-              </span>
-            </button>
           </div>
         </header>
 

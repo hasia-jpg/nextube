@@ -44,7 +44,7 @@ What is still missing or worth knowing:
 | URL detection | Video, playlist, channel (@handle, /channel, /c, /user), Shorts, live, embed, youtu.be; a video link with a playlist becomes the playlist; auto-generated mix lists (RD...) are treated as single videos; every non-YouTube host, user-info and custom port is rejected |
 | Inspect | `POST /api/inspect` previews a video, playlist or channel (optional Shorts and live tabs) with the same JSON as the frontend's `PlaylistVideoItem`; deduplicates across tabs, caps at 500 items and sets `truncated` |
 | Errors | yt-dlp failures become a code, HTTP status and plain-language message (private, unavailable, age_restricted, members_only, blocked, timeout, tool_missing, no_videos, invalid_url) in one response shape: `{"code", "message"}` |
-| Tool status | `GET /api/system/status` reports whether yt-dlp and ffmpeg can run, with versions |
+| Tool status | `GET /api/system/status` reports whether yt-dlp, ffmpeg and Deno can run, with versions (`denoReady`, `denoVersion`; the Deno path is `nextube.deno.path`) |
 | External processes | `ProcessRunner`: no shell, arguments as a list, concurrent stream draining, timeout with kill |
 | Download options | `DownloadOptions` (record, same option names, defaults and validation as the Python schemas; bad values give `invalid_options`, HTTP 400), `DownloadFormats` (quality selectors, speed limit, job label), `DownloadArgs` (options to yt-dlp command-line arguments, no shell). Pure Java in `core` |
 | Formatting | Sizes, speeds, ETAs and `safeName` (folder names that cannot escape the library) added to `Formatting` |
@@ -79,16 +79,14 @@ Known gaps: the server has no separate "embed cover art" option, so the Download
 
 ## Not built yet
 
-1. A Deno check in `/api/system/status`: yt-dlp needs a JavaScript runtime for YouTube, and Docker must install one.
-2. The cookies upload.
-3. Transcript, code-extraction (with GitHub links) and conversion jobs, based on the three original tools.
-4. Proxy support per job and the YouTube-blocking mitigations from `ARCHITECTURE.md`.
-5. CI that runs `mvn verify` and the Python-versus-Java parity checks. A Dockerfile exists (`server/Dockerfile`, see `DEPLOYMENT.md`) but has not been built or run yet.
+1. The cookies upload.
+2. Transcript, code-extraction (with GitHub links) and conversion jobs, based on the three original tools.
+3. Proxy support per job and the YouTube-blocking mitigations from `ARCHITECTURE.md`.
+4. CI that runs `mvn verify` and the Python-versus-Java parity checks. A Dockerfile exists (`server/Dockerfile`, see `DEPLOYMENT.md`) but has not been built or run yet.
 
 ## Suggested next steps
 
 Differences from the Python option handling, on purpose: `selectedIds` entries must look like video ids (`A-Z a-z 0-9 _ -`), because they are placed in one `--match-filters` regular expression; `sinceDate` must be a real calendar date; the Python API's `match_filter` callback became the CLI filter `id ~= "^(?:a|b)$"`. The failure reason text with a suggested fix (`errors.py`, `classify_error`) is not ported yet; it belongs with the job states.
 
-1. Add a Deno check to `GET /api/system/status` and connect the Settings and Dashboard service panels to it.
-2. Run the yt-dlp job-limit options against the real tool (see the check in `DEPLOYMENT.md`).
+1. Run the yt-dlp job-limit options against the real tool (see the check in `DEPLOYMENT.md`).
 3. Turn the Library screen into a view of the session's own files across jobs, or retire it in favour of the Queue's Files panel.

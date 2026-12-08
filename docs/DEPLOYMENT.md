@@ -28,7 +28,7 @@ docker run --rm -p 8080:8080 nextube-server
 curl http://localhost:8080/api/system/status
 ```
 
-The status should show `ytDlpReady` and `ffmpegReady` as true. Then deploy the same image to any container host (Fly.io, Railway, Render, a VPS). Give it:
+The status should show `ytDlpReady`, `ffmpegReady` and `denoReady` as true (yt-dlp needs Deno for YouTube; the Docker image must install it). Then deploy the same image to any container host (Fly.io, Railway, Render, a VPS). Give it:
 
 - about 1 GB of memory or more (the JVM and ffmpeg together),
 - enough disk at `/data`: at least `NEXTUBE_MAX_TOTAL_BYTES` (20 GiB by default) plus a few GB of room for merges. It does not need to survive restarts,

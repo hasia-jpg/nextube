@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { AppShell } from './components/layout/AppShell';
-import { AuthModal } from './components/modals/AuthModal';
 import { CodeExtractorScreen } from './components/screens/CodeExtractorScreen';
 import { ConvertScreen } from './components/screens/ConvertScreen';
 import { DashboardScreen } from './components/screens/DashboardScreen';
@@ -48,7 +47,6 @@ export default function App() {
   const [libraryItems, setLibraryItems] = useState<LibraryItem[]>(INITIAL_LIBRARY_ITEMS);
   const [history] = useState<HistoryItem[]>(INITIAL_HISTORY);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const [authOpen, setAuthOpen] = useState(false);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -269,7 +267,6 @@ export default function App() {
           <SettingsScreen
             theme={theme}
             onToggleTheme={handleToggleTheme}
-            onOpenAuth={() => setAuthOpen(true)}
             onToast={(t, d) => pushToast(t, d)}
           />
         );
@@ -296,7 +293,6 @@ export default function App() {
           onUrlChange={setGlobalUrl}
           onDetectAndGo={(u) => handleDetectAndGo(u, 'download')}
           onNavigate={setRoute}
-          onOpenAuth={() => setAuthOpen(true)}
         />
       ) : (
         <AppShell
@@ -308,17 +304,10 @@ export default function App() {
           onGlobalUrlChange={setGlobalUrl}
           onSubmitGlobalUrl={handleDetectAndGo}
           queueBadgeCount={activeQueueCount}
-          onOpenAuth={() => setAuthOpen(true)}
         >
           {renderScreen()}
         </AppShell>
       )}
-
-      <AuthModal
-        open={authOpen}
-        onClose={() => setAuthOpen(false)}
-        onToast={(t, d) => pushToast(t, d)}
-      />
 
       {/* Toast Stack */}
       <div className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] md:bottom-5 right-4 z-50 flex flex-col gap-2 w-80 max-w-[calc(100vw-2rem)] pointer-events-none">
