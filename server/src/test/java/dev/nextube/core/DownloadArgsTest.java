@@ -206,4 +206,39 @@ class DownloadArgsTest {
         v[7] = "  ";
         assertEquals(null, opts(v).speedLimit());
     }
+
+    @Test
+    void limitsAddCapsAndShareOneMatchFilterWithTheSelection() {
+        DownloadLimits limits = new DownloadLimits(100, 1_073_741_824L, 7200, 0);
+        DownloadOptions withIds = new DownloadOptions(null, null, null, null, null, null, null, null, null,
+                null, List.of("a", "b"), null, null, null, null, null);
+        List<String> a = DownloadArgs.build(withIds, Kind.PLAYLIST, "x", BASE, null, null, null, limits);
+        assertEquals("id ~= \"^(?:a|b)$\" & duration <=? 7200 & !is_live", valueOf(a, "--match-filters"));
+        assertEquals(1, a.stream().filter("--match-filters"::equals).count()); // never two flags: they would be OR
+        assertEquals("100", valueOf(a, "--max-downloads"));
+        assertEquals("1073741824", valueOf(a, "--max-filesize"));
+
+        List<String> noIds = DownloadArgs.build(DownloadOptions.defaults(), Kind.VIDEO, "x", BASE, null, null,
+                null, limits);
+        assertEquals("duration <=? 7200 & !is_live", valueOf(noIds, "--match-filters"));
+    }
+
+    @Test
+    void unlimitedAddsNothingExtra() {
+        List<String> a = DownloadArgs.build(DownloadOptions.defaults(), Kind.PLAYLIST, "x", BASE, null, null,
+                null, DownloadLimits.unlimited());
+        for (String flag : List.of("--max-downloads", "--max-filesize", "--match-filters")) {
+            assertFalse(a.contains(flag), flag);
+        }
+        assertEquals(a, build(DownloadOptions.defaults(), Kind.PLAYLIST, "x"));
+    }
+
+    @Test
+    void eachLimitIsIndependent() {
+        List<String> onlyItems = DownloadArgs.build(DownloadOptions.defaults(), Kind.PLAYLIST, "x", BASE, null,
+                null, null, new DownloadLimits(5, 0, 0, 0));
+        assertEquals("5", valueOf(onlyItems, "--max-downloads"));
+        assertFalse(onlyItems.contains("--max-filesize"));
+        assertFalse(onlyItems.contains("--match-filters"));
+    }
 }

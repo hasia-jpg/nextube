@@ -38,6 +38,13 @@ public final class DownloadArgs {
      */
     public static List<String> build(DownloadOptions o, YoutubeUrl.Kind kind, String sourceName,
                                      Path baseDir, Path archiveFile, Path cookiesFile, String proxy) {
+        return build(o, kind, sourceName, baseDir, archiveFile, cookiesFile, proxy, DownloadLimits.unlimited());
+    }
+
+    /** Same, with the server's limits on what one job may fetch added. */
+    public static List<String> build(DownloadOptions o, YoutubeUrl.Kind kind, String sourceName,
+                                     Path baseDir, Path archiveFile, Path cookiesFile, String proxy,
+                                     DownloadLimits limits) {
         boolean audioOnly = o.audioOnly();
         boolean video = kind == YoutubeUrl.Kind.VIDEO;
         List<String> a = new ArrayList<>();
@@ -85,10 +92,25 @@ public final class DownloadArgs {
             a.addAll(List.of("--playlist-items", start + "-" + end));
         }
 
+        // One --match-filters value: several flags would mean "any of", but every condition must hold.
+        List<String> conditions = new ArrayList<>();
         if (o.selectedIds() != null && !o.selectedIds().isEmpty()) {
             // Ids are validated to [A-Za-z0-9_-], so they are safe inside a regular expression.
-            a.addAll(List.of("--match-filters",
-                    "id ~= \"^(?:" + String.join("|", o.selectedIds()) + ")$\""));
+            conditions.add("id ~= \"^(?:" + String.join("|", o.selectedIds()) + ")$\"");
+        }
+        if (limits.maxDurationSeconds() > 0) {
+            // "<=?" also accepts videos whose length is unknown; live streams never end, so skip them.
+            conditions.add("duration <=? " + limits.maxDurationSeconds());
+            conditions.add("!is_live");
+        }
+        if (!conditions.isEmpty()) {
+            a.addAll(List.of("--match-filters", String.join(" & ", conditions)));
+        }
+        if (limits.maxItems() > 0) {
+            a.addAll(List.of("--max-downloads", Integer.toString(limits.maxItems())));
+        }
+        if (limits.maxFileSizeBytes() > 0) {
+            a.addAll(List.of("--max-filesize", Long.toString(limits.maxFileSizeBytes())));
         }
         if (o.sinceDate() != null) {
             a.addAll(List.of("--dateafter", o.sinceDate().replace("-", "")));

@@ -34,7 +34,10 @@ public record FailureAdvice(String reason, String fix) {
                     "Retry later. If it keeps failing, contact support."),
             new Rule(List.of("unable to download webpage", "timed out", "connection reset",
                     "network is unreachable"),
-                    "Network problem while reaching YouTube.", "Retry in a moment."));
+                    "Network problem while reaching YouTube.", "Retry in a moment."),
+            new Rule(List.of("allowed size"),
+                    "This download is larger than the size limit.",
+                    "Pick fewer videos or a lower quality and add it again."));
 
     public static FailureAdvice classify(String message) {
         String lowered = message == null ? "" : message.toLowerCase(Locale.ROOT);

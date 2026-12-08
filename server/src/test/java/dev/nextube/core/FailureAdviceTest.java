@@ -19,7 +19,8 @@ class FailureAdviceTest {
                 "Video unavailable", "unavailable",
                 "HTTP Error 403: Forbidden", "403",
                 "ffmpeg not found", "Media processing",
-                "ERROR: Unable to download webpage: timed out", "Network problem");
+                "ERROR: Unable to download webpage: timed out", "Network problem",
+                "This download is bigger than the allowed size (2.0 GiB), so it was stopped.", "size limit");
         cases.forEach((message, expected) -> {
             FailureAdvice advice = FailureAdvice.classify(message);
             assertTrue(advice.reason().toLowerCase().contains(expected.toLowerCase()), message);
