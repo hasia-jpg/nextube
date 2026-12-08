@@ -14,7 +14,7 @@ import { QueueScreen } from './components/screens/QueueScreen';
 import { SettingsScreen } from './components/screens/SettingsScreen';
 import { TranscriptsScreen } from './components/screens/TranscriptsScreen';
 import { INITIAL_HISTORY, INITIAL_LIBRARY_ITEMS, SAMPLE_PLAYLIST_URL } from './data/mockData';
-import { createJob, getJob, jobAction, JobAction, listJobs, watchJob } from './lib/api';
+import { createJob, deleteJob, getJob, jobAction, JobAction, listJobs, watchJob } from './lib/api';
 import { applyJobEvent, isTerminal, mapJob, upsertJob } from './lib/jobs';
 import {
   CreateJobPayload,
@@ -43,8 +43,6 @@ export default function App() {
   const [route, setRoute] = useState<NavRoute>('landing');
   const [globalUrl, setGlobalUrl] = useState('');
   const [jobs, setJobs] = useState<QueueJob[]>([]);
-  // Finished jobs the person cleared from the list. The server keeps them until it restarts.
-  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   // One live stream per unfinished job; each entry closes its stream.
   const watchers = useRef(new Map<string, () => void>());
   const [libraryItems, setLibraryItems] = useState<LibraryItem[]>(INITIAL_LIBRARY_ITEMS);
@@ -175,9 +173,16 @@ export default function App() {
     }
   };
 
-  const handleDismissJob = (id: string) => {
-    setDismissedIds((prev) => [...prev, id]);
-    pushToast('Removed from the list', undefined, 'info');
+  /** Deletes a finished job and its files on the server, then takes it off the list. */
+  const handleDeleteJob = async (id: string) => {
+    try {
+      await deleteJob(id);
+      stopWatching(id);
+      setJobs((prev) => prev.filter((j) => j.id !== id));
+      pushToast('Deleted', 'The job and its files were removed.', 'info');
+    } catch (error) {
+      pushToast('Could not delete the job', errorMessage(error), 'error');
+    }
   };
 
   const handleDeleteLibraryItems = (ids: string[]) => {
@@ -194,8 +199,7 @@ export default function App() {
     pushToast('Loaded from History', item.title);
   };
 
-  const visibleJobs = jobs.filter((j) => !dismissedIds.includes(j.id));
-  const activeQueueCount = visibleJobs.filter(
+  const activeQueueCount = jobs.filter(
     (j) => j.state === 'running' || j.state === 'queued' || j.state === 'paused'
   ).length;
 
@@ -204,7 +208,7 @@ export default function App() {
       case 'dashboard':
         return (
           <DashboardScreen
-            jobs={visibleJobs}
+            jobs={jobs}
             libraryItems={libraryItems}
             onNavigate={setRoute}
           />
@@ -252,9 +256,9 @@ export default function App() {
       case 'queue':
         return (
           <QueueScreen
-            jobs={visibleJobs}
+            jobs={jobs}
             onJobAction={handleJobAction}
-            onDismissJob={handleDismissJob}
+            onDeleteJob={handleDeleteJob}
             onNavigate={setRoute}
           />
         );

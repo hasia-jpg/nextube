@@ -3,7 +3,7 @@ import {
   AlertCircle,
   ChevronDown,
   ChevronUp,
-  FolderOpen,
+  FolderDown,
   Pause,
   Play,
   RotateCcw,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { JobAction } from '../../lib/api';
 import { JobState, NavRoute, QueueJob } from '../../types/nextube';
+import { JobFilesPanel } from './JobFilesPanel';
 import {
   BadgeTone,
   Button,
@@ -25,22 +26,27 @@ interface QueueScreenProps {
   jobs: QueueJob[];
   /** Pause, resume, cancel or retry; the server decides what is allowed. */
   onJobAction: (id: string, action: JobAction) => void;
-  /** Hides a finished job from this list. */
-  onDismissJob: (id: string) => void;
+  /** Deletes a finished job and the files it produced. */
+  onDeleteJob: (id: string) => void;
   onNavigate: (route: NavRoute) => void;
 }
 
 export const QueueScreen: React.FC<QueueScreenProps> = ({
   jobs,
   onJobAction,
-  onDismissJob,
+  onDeleteJob,
   onNavigate,
 }) => {
   const [filter, setFilter] = useState<'all' | JobState>('all');
   const [expandedLogs, setExpandedLogs] = useState<Record<string, boolean>>({});
+  const [expandedFiles, setExpandedFiles] = useState<Record<string, boolean>>({});
 
   const toggleLogs = (id: string) => {
     setExpandedLogs((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const toggleFiles = (id: string) => {
+    setExpandedFiles((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   const filtered = jobs.filter((j) => (filter === 'all' ? true : j.state === filter));
@@ -99,11 +105,13 @@ export const QueueScreen: React.FC<QueueScreenProps> = ({
               <div key={job.id} className="tn-card p-4 sm:p-5 space-y-3.5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <img
-                      src={job.thumbnail}
-                      alt={job.title}
-                      className="w-16 h-10 rounded-lg object-cover border border-[var(--border)] shrink-0 hidden sm:block"
-                    />
+                    {job.thumbnail && (
+                      <img
+                        src={job.thumbnail}
+                        alt={job.title}
+                        className="w-16 h-10 rounded-lg object-cover border border-[var(--border)] shrink-0 hidden sm:block"
+                      />
+                    )}
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-sm sm:text-base font-semibold truncate">{job.title}</h3>
@@ -149,28 +157,33 @@ export const QueueScreen: React.FC<QueueScreenProps> = ({
                         Retry
                       </Button>
                     )}
-                    {job.state === 'completed' && (
+                    {(job.state === 'completed' || job.state === 'failed' || job.state === 'cancelled') && (
                       <Button
-                        variant="secondary"
+                        variant={job.state === 'completed' ? 'secondary' : 'outline'}
                         size="sm"
-                        icon={<FolderOpen className="w-3.5 h-3.5" />}
-                        onClick={() => onNavigate('library')}
+                        icon={<FolderDown className="w-3.5 h-3.5" />}
+                        onClick={() => toggleFiles(job.id)}
                       >
-                        View in Library
+                        {expandedFiles[job.id] ? 'Hide files' : job.state === 'completed' ? 'Files' : 'Saved files'}
                       </Button>
                     )}
                     <Button
                       variant="ghost"
                       size="sm"
                       icon={<Trash2 className="w-3.5 h-3.5 text-[var(--error)]" />}
+                      title={
+                        job.state === 'completed' || job.state === 'failed' || job.state === 'cancelled'
+                          ? 'Deletes the job and its files'
+                          : 'Stops the download'
+                      }
                       onClick={() =>
                         job.state === 'completed' || job.state === 'failed' || job.state === 'cancelled'
-                          ? onDismissJob(job.id)
+                          ? onDeleteJob(job.id)
                           : onJobAction(job.id, 'cancel')
                       }
                     >
                       {job.state === 'completed' || job.state === 'failed' || job.state === 'cancelled'
-                        ? 'Clear'
+                        ? 'Delete'
                         : 'Cancel'}
                     </Button>
                   </div>
@@ -200,6 +213,8 @@ export const QueueScreen: React.FC<QueueScreenProps> = ({
                     <span>ETA: {job.eta}</span>
                   </div>
                 </div>
+
+                {expandedFiles[job.id] && <JobFilesPanel jobId={job.id} />}
 
                 {/* Plain-language failure reason & fix */}
                 {job.state === 'failed' && job.failureReason && (

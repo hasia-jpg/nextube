@@ -1,5 +1,5 @@
 import type { CreateJobPayload, InspectResult } from '../types/nextube';
-import type { JobDto, JobStreamEvent } from './jobs';
+import type { JobDto, JobFilesDto, JobStreamEvent } from './jobs';
 // The .js ending is deliberate: Vite and TypeScript resolve it to session.ts, and the Node check script
 // (pnpm check:lib) runs the compiled output, which needs the ending.
 import { getSessionId, SESSION_HEADER } from './session.js';
@@ -60,6 +60,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (response.status >= 500) throw new ApiError('unavailable', UNREACHABLE, response.status);
     throw new ApiError('error', `Request failed (${response.status})`, response.status);
   }
+  if (response.status === 204) return undefined as T; // nothing to read, for example after a delete
   return (await response.json()) as T;
 }
 
@@ -86,6 +87,21 @@ export function listJobs(): Promise<JobDto[]> {
 
 export function getJob(id: string): Promise<JobDto> {
   return request<JobDto>(`/api/jobs/${encodeURIComponent(id)}`);
+}
+
+/** The finished files of a job, each with a signed download link, and a link to all of them as a ZIP. */
+export function listJobFiles(id: string): Promise<JobFilesDto> {
+  return request<JobFilesDto>(`/api/jobs/${encodeURIComponent(id)}/files`);
+}
+
+/** Deletes a finished job and its files. The server refuses a job that is still running. */
+export function deleteJob(id: string): Promise<void> {
+  return request<void>(`/api/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+/** A link from the server (such as a file's `url`) made usable from this page. */
+export function serverUrl(path: string): string {
+  return API_BASE + path;
 }
 
 export type JobAction = 'pause' | 'resume' | 'cancel' | 'retry';

@@ -19,6 +19,23 @@ export interface JobDto {
   thumbnail: string;
 }
 
+/** One finished file of a job. `url` is a signed link that works for a few minutes. */
+export interface JobFileDto {
+  /** Relative to the job's folder, with / between parts. */
+  path: string;
+  name: string;
+  size: number;
+  modifiedAt: string;
+  url: string;
+}
+
+/** GET /api/jobs/{id}/files. `zipUrl` is null while there are no files. */
+export interface JobFilesDto {
+  files: JobFileDto[];
+  zipUrl: string | null;
+  totalSize: number;
+}
+
 /** What GET /api/jobs/{id}/events sends. The first event is always a snapshot. */
 export type JobStreamEvent =
   | { type: 'snapshot'; job: JobDto }

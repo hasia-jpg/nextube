@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { mapJob, applyJobEvent, upsertJob, isTerminal, formatCreatedAt, MAX_LOG_LINES } from '../node_modules/.cache/nextube-checks/lib/jobs.js';
+import { formatBytes } from '../node_modules/.cache/nextube-checks/lib/format.js';
 import { buildDownloadOptions, speedLimitFromLabel } from '../node_modules/.cache/nextube-checks/lib/downloadOptions.js';
-import { inspect, jobAction, watchJob, ApiError, API_BASE } from '../node_modules/.cache/nextube-checks/lib/api.js';
+import { inspect, jobAction, watchJob, listJobFiles, deleteJob, serverUrl, ApiError, API_BASE } from '../node_modules/.cache/nextube-checks/lib/api.js';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
 const dto = (o = {}) => ({ id: 'a1', title: 'T', sourceType: 'Playlist', sourceUrl: 'u', formatLabel: 'f', progress: 37.56789,
@@ -134,6 +135,23 @@ for (const headers of sent) {
   assert.equal(headers['Content-Type'], 'application/json');
 }
 assert.equal(sent[0]['X-Nextube-Session'], sent[1]['X-Nextube-Session']);
+// ---- files and delete ----
+assert.equal(formatBytes(0), '0 B'); assert.equal(formatBytes(512), '512 B'); assert.equal(formatBytes(1536), '1.5 KB');
+assert.equal(formatBytes(10240), '10 KB'); assert.equal(formatBytes(1048576), '1.0 MB'); assert.equal(formatBytes(5368709120), '5.0 GB');
+assert.equal(formatBytes(1024 ** 4 * 3), '3.0 TB'); assert.equal(formatBytes(1024 ** 5), '1024 TB');   // no unit beyond TB
+assert.equal(formatBytes(-1), '—'); assert.equal(formatBytes(NaN), '—'); assert.equal(formatBytes(Infinity), '—');
+let call;
+globalThis.fetch = async (path, init) => { call = { path, init }; return { ok: true, status: 200, json: async () => ({ files: [], zipUrl: null, totalSize: 0 }) }; };
+const listing = await listJobFiles('a/b');
+assert.equal(call.path, '/api/jobs/a%2Fb/files'); assert.deepEqual(listing, { files: [], zipUrl: null, totalSize: 0 });
+assert.match(call.init.headers['X-Nextube-Session'], VALID);
+globalThis.fetch = async (path, init) => { call = { path, init }; return { ok: true, status: 204, json: async () => { throw new Error('no body'); } }; };
+assert.equal(await deleteJob('abc'), undefined);                       // a 204 has no body and must not throw
+assert.equal(call.path, '/api/jobs/abc'); assert.equal(call.init.method, 'DELETE');
+globalThis.fetch = async () => ({ ok: false, status: 409, json: async () => ({ code: 'invalid_state', message: 'Cannot delete a running job. Cancel it first.' }) });
+await assert.rejects(deleteJob('abc'), (e) => e.code === 'invalid_state' && e.status === 409 && /Cancel it first/.test(e.message));
+assert.equal(serverUrl('/api/files/tok.sig'), '/api/files/tok.sig');   // no VITE_API_URL here: same site
+
 let streamUrl;
 globalThis.EventSource = class { constructor(u) { streamUrl = u; } addEventListener() {} close() {} };
 watchJob('a/b', () => {});
