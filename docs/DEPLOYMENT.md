@@ -14,8 +14,8 @@ The browser only ever talks to the Vercel address. A rewrite in `vercel.json` fo
 1. **Results are delivered, then deleted.** Finished downloads appear in the Queue screen's Files panel with a download link for each file and one for everything as a ZIP. Links work for 10 minutes and the panel renews them. Each visitor's files are kept apart (see "Files" in `BACKEND.md`) and are deleted 24 hours after the job finishes, or sooner when the disk is full.
 2. **There are no accounts, by design.** The app is open to everyone. Each browser gets an anonymous id and sees only its own jobs and files. Limits keep one visitor from using up the server: 3 unfinished downloads each, 100 videos, 1 GiB per file and 2 GiB per job, 3 GiB of stored files each and 20 GiB overall, and per address 30 link lookups and 10 new jobs a minute. This is damage limitation, not authentication: anyone can still use your bandwidth up to those limits. The per-address limits also need `NEXTUBE_TRUST_FORWARDED_FOR=true` behind Vercel (below), or every visitor counts as one address.
 3. **YouTube often blocks cloud servers.** Requests from data-centre addresses commonly fail with "not a bot" or HTTP 429. The cookies upload and per-job proxy are not built yet. A deployment may work for a while and then stop. Your own computer rarely has this problem.
-4. **Jobs live in memory.** After a restart the queue is empty and earlier results can no longer be reached; their files are removed about an hour later.
-5. **Disk is temporary unless you attach a volume** at `/data`. Without one, restarting the container deletes everything. With one, the clean-up still keeps it within the limits above.
+4. **Jobs live in memory, by design** (see "Decisions" in `BACKEND.md`). After a restart or deploy the queue is empty, downloads in progress stop, and earlier results can no longer be reached. Run one backend instance only; two would each have their own queue.
+5. **A persistent volume is not needed.** Files are only useful for 24 hours and cannot be reached after a restart anyway. If you do mount a volume, the clean-up still removes leftovers an hour after a restart and keeps the total within the limits above. Make sure the disk is larger than `NEXTUBE_MAX_TOTAL_BYTES`, or it can fill before the cap is reached.
 6. **You are the host of what people download.** An open service that fetches YouTube videos for strangers raises questions about YouTube's terms and about copyright, and the files sit on your disk, even if only for a day. I am not a lawyer; check the rules that apply to you before you publish the address.
 
 ## 1. Backend
@@ -24,14 +24,14 @@ Build and try the container on your own computer first (needs Docker):
 
 ```bash
 docker build -t nextube-server server
-docker run --rm -p 8080:8080 -v nextube-data:/data nextube-server
+docker run --rm -p 8080:8080 nextube-server
 curl http://localhost:8080/api/system/status
 ```
 
 The status should show `ytDlpReady` and `ffmpegReady` as true. Then deploy the same image to any container host (Fly.io, Railway, Render, a VPS). Give it:
 
 - about 1 GB of memory or more (the JVM and ffmpeg together),
-- a persistent volume mounted at `/data`,
+- enough disk at `/data`: at least `NEXTUBE_MAX_TOTAL_BYTES` (20 GiB by default) plus a few GB of room for merges. It does not need to survive restarts,
 - a public HTTPS address.
 
 The image is built from `server/Dockerfile`. It installs yt-dlp and Deno as the newest releases at build time. YouTube changes often, so rebuild and redeploy now and then to keep yt-dlp current.

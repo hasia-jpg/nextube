@@ -2,6 +2,15 @@
 
 Version 0.2 · The backend is Java 21 with Spring Boot, in `server/` (see `server/README.md` to run it). A Python prototype of the download service is kept in `reference/python-server/` as the behavioural reference while features are ported; do not extend it.
 
+## Decisions
+
+1. **No accounts.** The app is open to everyone; see "Access model" below.
+2. **No database.** Jobs live in memory and files on disk, and nothing else is stored. A database would only matter for things this app does not have: accounts, history that outlives a day, or several servers sharing one queue. Finished jobs and their files are deleted after 24 hours anyway, so there is little worth saving. What this costs, knowingly:
+   - A restart or deploy loses the queue. Downloads in progress stop, the job list is empty, and the files they wrote are removed by the clean-up (an hour after the restart).
+   - Only one backend instance can run, because the job list is in that process. There is no queue shared between servers and no separate worker pool.
+   - Memory use stays bounded: finished jobs are removed with their files after the retention time, and the per-visitor and server-wide limits cap the rest.
+   - If this is ever reconsidered, the place to change is `JobManager`, which is the only code that holds job state.
+
 ## Access model: open to anyone, no accounts
 
 Decision: the app is open to everyone and has no sign-up or login. That works only with these rules, which are built:
@@ -22,7 +31,7 @@ Storage, delivery and clean-up, which make this safe enough to run in public, ar
 
 What is still missing or worth knowing:
 
-1. **Jobs are in memory.** After a restart the job list is empty, so earlier results can no longer be reached; their files are removed about an hour later by the orphan sweep. PostgreSQL would fix that.
+1. **Jobs are in memory, by design** (see "Decisions"). After a restart the job list is empty, so earlier results can no longer be reached; their files are removed about an hour later by the orphan sweep.
 2. **"Skip already downloaded" now works per job.** The archive lives in the job's own folder, so it makes a retry or resume skip finished videos, but a new job for the same playlist downloads everything again.
 3. **Disk usage is measured by walking folders** when a job is created and when the clean-up runs. That is fine for a small server; a large one would keep a running total.
 4. **The Library, History, Transcripts, Code extractor and Convert screens** still use mock data. The Queue screen's Files panel is where results come from today.
@@ -51,7 +60,7 @@ What is still missing or worth knowing:
 | Feature | Python reference | Notes for the Java port |
 |---|---|---|
 | Request validation | `schemas.py` | Bean Validation on request records; same option names |
-| Already-downloaded flags | archive file read in `inspector.py` | Read from the database once downloads are persisted |
+| Already-downloaded flags | archive file read in `inspector.py` | Dropped: each job has its own archive now, so there is no global record for inspect to read |
 
 Option names (kept identical so the frontend does not change): `quality`, `audioOnly`, `audioFormat`, `subtitleLangs`, `includeAutoSubs`, `embedChapters`, `embedTags`, `speedLimit`, `retryPasses`, `skipDownloaded`, `selectedIds`, `rangeStart`, `rangeEnd`, `sinceDate`, `includeShorts`, `includeLive`.
 
@@ -71,16 +80,15 @@ Known gaps: the server has no separate "embed cover art" option, so the Download
 ## Not built yet
 
 1. A Deno check in `/api/system/status`: yt-dlp needs a JavaScript runtime for YouTube, and Docker must install one.
-2. Persistence (PostgreSQL, Flyway) and the job table, so jobs survive restarts.
-3. The cookies upload.
-4. Transcript, code-extraction (with GitHub links) and conversion jobs, based on the three original tools.
-5. Proxy support per job and the YouTube-blocking mitigations from `ARCHITECTURE.md`.
-6. CI that runs `mvn verify` and the Python-versus-Java parity checks. A Dockerfile exists (`server/Dockerfile`, see `DEPLOYMENT.md`) but has not been built or run yet.
+2. The cookies upload.
+3. Transcript, code-extraction (with GitHub links) and conversion jobs, based on the three original tools.
+4. Proxy support per job and the YouTube-blocking mitigations from `ARCHITECTURE.md`.
+5. CI that runs `mvn verify` and the Python-versus-Java parity checks. A Dockerfile exists (`server/Dockerfile`, see `DEPLOYMENT.md`) but has not been built or run yet.
 
 ## Suggested next steps
 
 Differences from the Python option handling, on purpose: `selectedIds` entries must look like video ids (`A-Z a-z 0-9 _ -`), because they are placed in one `--match-filters` regular expression; `sinceDate` must be a real calendar date; the Python API's `match_filter` callback became the CLI filter `id ~= "^(?:a|b)$"`. The failure reason text with a suggested fix (`errors.py`, `classify_error`) is not ported yet; it belongs with the job states.
 
-1. Store jobs in PostgreSQL (Flyway), so the queue and its results survive a restart.
-2. Connect the Settings and Dashboard service panels to `GET /api/system/status`, and add a Deno check to it.
+1. Add a Deno check to `GET /api/system/status` and connect the Settings and Dashboard service panels to it.
+2. Run the yt-dlp job-limit options against the real tool (see the check in `DEPLOYMENT.md`).
 3. Turn the Library screen into a view of the session's own files across jobs, or retire it in favour of the Queue's Files panel.

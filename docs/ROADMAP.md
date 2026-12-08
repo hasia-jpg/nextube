@@ -1,5 +1,7 @@
 # Nextube: Roadmap and Risks
 
+> **Note (December 2026):** parts of this document describe an earlier plan that included user accounts, a PostgreSQL job table, separate worker pools, Redis and object storage. The project has since decided to have **no accounts** and **no database**: jobs live in memory, files on local disk for 24 hours, and visitors are anonymous browser sessions. Where this document disagrees, `BACKEND.md` ("Decisions") and `DEPLOYMENT.md` are current.
+
 Version 0.1 (draft) · November 17, 2026
 
 ## Delivery phases
