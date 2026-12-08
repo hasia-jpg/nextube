@@ -53,11 +53,11 @@ class DownloadRunnerLiveTest {
         new DownloadRunner("yt-dlp", new StreamingProcess())
                 .run(new DownloadJob(PLAYLIST, "Live test", options), ctx, data, null, null);
 
-        try (Stream<Path> files = Files.walk(data.resolve("library"))) {
+        try (Stream<Path> files = Files.walk(data.resolve("files"))) {
             assertTrue(files.anyMatch(p -> p.toString().endsWith(".mp3")), "an mp3 should exist");
         }
         assertFalse(percents.isEmpty(), "progress should have been reported");
-        assertTrue(Files.size(data.resolve("archive").resolve("PLZPZq0r_RZOOkUQbat8LyQii36cJf2SWT.txt")) > 0,
+        assertTrue(Files.size(data.resolve("archive.txt")) > 0,
                 "the archive should remember the video");
     }
 }

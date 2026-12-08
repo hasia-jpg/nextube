@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.nextube.core.DownloadFailedException;
+import dev.nextube.core.DownloadLimits;
 import dev.nextube.core.DownloadOptions;
 import dev.nextube.core.JobInterruptedException;
 import dev.nextube.core.NextubeException;
@@ -104,10 +105,10 @@ class DownloadRunnerTest {
         assertEquals(ProgressLine.TEMPLATE, cmd.get(cmd.indexOf("--progress-template") + 1));
         assertEquals("--", cmd.get(cmd.size() - 2));
         assertEquals(PLAYLIST, cmd.get(cmd.size() - 1));
-        assertEquals(data.resolve("archive").resolve("PLZPZq0r_RZOOkUQbat8LyQii36cJf2SWT.txt").toString(),
-                cmd.get(cmd.indexOf("--download-archive") + 1));
-        assertTrue(Files.isDirectory(data.resolve("library").resolve("local")));
-        assertTrue(Files.isDirectory(data.resolve("archive")));
+        // everything for this job lives in its own folder
+        assertEquals(data.resolve("archive.txt").toString(), cmd.get(cmd.indexOf("--download-archive") + 1));
+        assertTrue(cmd.get(cmd.indexOf("-o") + 1).startsWith(data.resolve("files").toString()));
+        assertTrue(Files.isDirectory(data.resolve("files")));
 
         assertEquals(List.of(25.0), ctx.percents);       // only the "downloading" line, item 1 of 2 at 50 %
         assertEquals(List.of("1.0 MiB/s"), ctx.speeds);
@@ -229,5 +230,133 @@ class DownloadRunnerTest {
         List<String> cmd = exec.commands.get(0);
         assertEquals(cookies.toString(), cmd.get(cmd.indexOf("--cookies") + 1));
         assertEquals("socks5://p:1", cmd.get(cmd.indexOf("--proxy") + 1));
+    }
+
+    /** Calls the line handler, then honours a stop request the way the real process does. */
+    private static class StoppableExecutor extends FakeExecutor {
+        @Override
+        public int run(List<String> command, Consumer<String> onLine, BooleanSupplier shouldStop)
+                throws IOException {
+            commands.add(command);
+            for (String line : lines.get(commands.size() - 1)) {
+                onLine.accept(line);
+                if (shouldStop.getAsBoolean()) {
+                    throw new JobInterruptedException();
+                }
+            }
+            return exits.get(commands.size() - 1);
+        }
+    }
+
+    private static void fill(Path jobDir, int bytes) throws IOException {
+        Path file = jobDir.resolve("files").resolve("big.bin");
+        Files.createDirectories(file.getParent());
+        Files.write(file, new byte[bytes]);
+    }
+
+    @Test
+    void aJobThatGrowsPastItsSizeLimitIsStoppedAndFailsWithoutRetrying() throws IOException {
+        StoppableExecutor exec = new StoppableExecutor();
+        exec.pass(0, "[download] one", "[download] two", "[download] three");
+        Path data = tmp();
+        fill(data, 2000);
+        Ctx ctx = new Ctx();
+        DownloadLimits limits = new DownloadLimits(0, 0, 0, 1000);
+        DownloadFailedException e = assertThrows(DownloadFailedException.class,
+                () -> new DownloadRunner("yt-dlp", exec, limits, () -> 0L)
+                        .run(job(PLAYLIST, null), ctx, data, null, null));
+        assertEquals(ReasonCode.LIMIT_REACHED, e.reason());
+        assertTrue(e.detail().contains("allowed size"));
+        assertEquals(1, exec.commands.size());                       // not retried
+        assertTrue(ctx.logs.stream().anyMatch(l -> l.startsWith("[limit]")));
+        assertEquals(1, ctx.logs.stream().filter(l -> l.startsWith("[limit] This download passed")).count());
+        assertFalse(ctx.logs.contains("[download] three"));          // it stopped at the first line
+    }
+
+    @Test
+    void aJobUnderItsSizeLimitRunsNormally() throws IOException {
+        FakeExecutor exec = new FakeExecutor().pass(0, "[download] one", "[download] two");
+        Path data = tmp();
+        fill(data, 500);
+        Ctx ctx = new Ctx();
+        new DownloadRunner("yt-dlp", exec, new DownloadLimits(0, 0, 0, 1000), () -> 0L)
+                .run(job(PLAYLIST, null), ctx, data, null, null);
+        assertEquals(1, exec.commands.size());
+        assertFalse(ctx.logs.stream().anyMatch(l -> l.startsWith("[limit]")));
+    }
+
+    @Test
+    void theSizeIsOnlyMeasuredEveryFewSeconds() throws IOException {
+        long[] now = {0};
+        int[] stoppedAtLine = {-1};
+        Path data = tmp();
+        fill(data, 100);                                             // under the limit at first
+        StoppableExecutor exec = new StoppableExecutor() {
+            @Override
+            public int run(List<String> command, Consumer<String> onLine, BooleanSupplier shouldStop)
+                    throws IOException {
+                commands.add(command);
+                for (int i = 0; i < 4; i++) {
+                    if (i == 1) {
+                        fill(data, 5000);                            // grows after the first measurement
+                    }
+                    if (i == 3) {
+                        now[0] += 3_000_000_000L;                    // three seconds pass
+                    }
+                    onLine.accept("line " + i);
+                    if (shouldStop.getAsBoolean()) {
+                        stoppedAtLine[0] = i;
+                        throw new JobInterruptedException();
+                    }
+                }
+                return 0;
+            }
+        };
+        assertThrows(DownloadFailedException.class, () -> new DownloadRunner("yt-dlp", exec,
+                new DownloadLimits(0, 0, 0, 1000), () -> now[0]).run(job(PLAYLIST, null), new Ctx(), data, null, null));
+        // lines 1 and 2 arrive within the interval, so the growth goes unnoticed until line 3
+        assertEquals(3, stoppedAtLine[0]);
+    }
+
+    @Test
+    void aPersonsStopWinsOverTheSizeLimit() throws IOException {
+        StoppableExecutor exec = new StoppableExecutor();
+        exec.pass(0, "[download] one", "[download] two");
+        Path data = tmp();
+        fill(data, 2000);
+        Ctx ctx = new Ctx();
+        ctx.stop = true;                                             // paused before it even started
+        assertThrows(JobInterruptedException.class, () -> new DownloadRunner("yt-dlp", exec,
+                new DownloadLimits(0, 0, 0, 1000), () -> 0L).run(job(PLAYLIST, null), ctx, data, null, null));
+        assertTrue(exec.commands.isEmpty());
+    }
+
+    @Test
+    void reachingTheItemLimitIsNotAFailure() throws IOException {
+        FakeExecutor exec = new FakeExecutor().pass(101, "[download] item 100 of 300");
+        Ctx ctx = new Ctx();
+        new DownloadRunner("yt-dlp", exec, new DownloadLimits(100, 0, 0, 0), () -> 0L)
+                .run(job(PLAYLIST, null), ctx, tmp(), null, null);
+        assertEquals(1, exec.commands.size());                       // finished, not retried
+        assertTrue(ctx.logs.stream().anyMatch(l -> l.contains("Stopped after 100 videos")));
+    }
+
+    @Test
+    void exitCode101WithoutAnItemLimitIsStillAnError() throws IOException {
+        FakeExecutor exec = new FakeExecutor().pass(101).pass(101).pass(101);
+        assertThrows(DownloadFailedException.class, () -> new DownloadRunner("yt-dlp", exec, () -> 0L)
+                .run(job(PLAYLIST, null), new Ctx(), tmp(), null, null));
+        assertEquals(3, exec.commands.size());
+    }
+
+    @Test
+    void theLimitsReachTheCommand() throws IOException {
+        FakeExecutor exec = new FakeExecutor().pass(0);
+        new DownloadRunner("yt-dlp", exec, new DownloadLimits(100, 1_000_000L, 7200, 0), () -> 0L)
+                .run(job(PLAYLIST, null), new Ctx(), tmp(), null, null);
+        List<String> cmd = exec.commands.get(0);
+        assertEquals("100", cmd.get(cmd.indexOf("--max-downloads") + 1));
+        assertEquals("1000000", cmd.get(cmd.indexOf("--max-filesize") + 1));
+        assertEquals("duration <=? 7200 & !is_live", cmd.get(cmd.indexOf("--match-filters") + 1));
     }
 }
