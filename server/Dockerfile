@@ -29,7 +29,10 @@ WORKDIR /app
 COPY --from=build /build/target/*.jar app.jar
 
 # Downloads and the already-downloaded lists live in /data: mount a volume there or they are lost on restart.
+# A UTF-8 locale is required: video titles contain emoji and non-Latin text, and Java names files by the locale.
 ENV NEXTUBE_DATA_DIR=/data \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
     JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
 VOLUME /data
 EXPOSE 8080

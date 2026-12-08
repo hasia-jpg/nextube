@@ -13,8 +13,19 @@ management:
         include: health,info
 
 nextube:
-  # Where downloads (library/) and the already-downloaded lists (archive/) are kept.
+  # Where downloads are kept: <data-dir>/sessions/<visitor>/<job>/files, one folder per job.
   data-dir: ${NEXTUBE_DATA_DIR:./data}
+  storage:
+    max-session-bytes: ${NEXTUBE_MAX_SESSION_BYTES:3221225472}       # 3 GiB for one visitor's files
+    max-total-bytes: ${NEXTUBE_MAX_TOTAL_BYTES:21474836480}        # 20 GiB for everyone; the oldest finished jobs are removed past this
+  retention:
+    hours: ${NEXTUBE_RETENTION_HOURS:24}                          # finished jobs and their files are kept this long
+    sweep-minutes: 10
+    orphan-grace-minutes: 60            # folders no job points at (for example after a restart)
+  # Secret for signing download links (at least 16 characters). If empty a random one is made at start-up,
+  # which is fine for one server: links last 10 minutes and simply stop working after a restart.
+  download-secret: ${NEXTUBE_DOWNLOAD_SECRET:}
+  download-link-minutes: 10
   cors:
     # Comma-separated origins allowed to call the API from a browser; empty = none (see CorsConfig).
     allowed-origins: ${NEXTUBE_CORS_ORIGINS:}
@@ -22,11 +33,17 @@ nextube:
     max-concurrent: 2
     max-log-lines: 500
     # No accounts, so these caps keep one visitor (or the whole crowd) from filling the server.
-    max-active-per-owner: 3
-    max-active-total: 100
+    max-active-per-owner: ${NEXTUBE_MAX_ACTIVE_PER_VISITOR:3}
+    max-active-total: ${NEXTUBE_MAX_ACTIVE_TOTAL:100}
   limits:
     inspect-per-minute: 30
     jobs-per-minute: 10
+    # What one download job may fetch (0 = no limit). yt-dlp stops at the item and size caps; the server
+    # stops a job whose folder grows past max-job-bytes. Live streams are skipped when a duration is set.
+    max-items-per-job: ${NEXTUBE_MAX_ITEMS_PER_JOB:100}
+    max-file-size-bytes: ${NEXTUBE_MAX_FILE_SIZE_BYTES:1073741824}     # 1 GiB
+    max-duration-seconds: ${NEXTUBE_MAX_DURATION_SECONDS:14400}         # 4 hours
+    max-job-bytes: ${NEXTUBE_MAX_JOB_BYTES:2147483648}           # 2 GiB
     # Behind Vercel or another proxy you control, set NEXTUBE_TRUST_FORWARDED_FOR=true so the limits
     # count each visitor, not the proxy. Never enable it when clients can reach the server directly.
     trust-forwarded-for: ${NEXTUBE_TRUST_FORWARDED_FOR:false}

@@ -17,6 +17,7 @@ import java.util.Comparator;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -44,6 +45,10 @@ import java.util.function.LongSupplier;
  * finds out it was superseded and does nothing.
  */
 public final class JobManager implements AutoCloseable {
+
+    /** Identifies a job from outside: who owns it and its id. */
+    public record JobRef(String owner, String id) {
+    }
 
     /** What it takes to create a job. */
     public record NewJob(String sourceUrl, String title, String sourceType, DownloadOptions options,
@@ -87,6 +92,7 @@ public final class JobManager implements AutoCloseable {
         String failureReason;
         String failureFix;
         String finishedAt;
+        Instant finishedInstant;
         int attempts;
         int runId;
         volatile Stop stopRequested = Stop.NONE;
@@ -204,7 +210,7 @@ public final class JobManager implements AutoCloseable {
                 }
                 case QUEUED, PAUSED -> {
                     job.runId++;
-                    job.finishedAt = now();
+                    markFinished(job);
                     setState(job, JobState.CANCELLED);
                 }
                 default -> throw new InvalidTransitionException("Cannot cancel a " + job.state.json() + " job");
@@ -223,6 +229,7 @@ public final class JobManager implements AutoCloseable {
             job.failureReason = null;
             job.failureFix = null;
             job.finishedAt = null;
+            job.finishedInstant = null;
             job.progress = 0.0;
             job.speed = "--";
             job.eta = "--";
@@ -230,6 +237,60 @@ public final class JobManager implements AutoCloseable {
             setState(job, JobState.QUEUED);
             schedule(job);
             return view(job);
+        }
+    }
+
+    /**
+     * Removes a finished job from the list. The caller deletes its files.
+     *
+     * @throws InvalidTransitionException when the job has not finished: cancel it first
+     */
+    public JobRef delete(String owner, String id) {
+        synchronized (lock) {
+            Job job = find(owner, id);
+            if (!job.state.isTerminal()) {
+                throw new InvalidTransitionException("Cannot delete a " + job.state.json()
+                        + " job. Cancel it first.");
+            }
+            jobs.remove(job.id);
+            return new JobRef(job.owner, job.id);
+        }
+    }
+
+    /** Removes every finished job that finished before {@code cutoff}. The caller deletes their files. */
+    public List<JobRef> removeFinishedBefore(Instant cutoff) {
+        synchronized (lock) {
+            List<JobRef> removed = new ArrayList<>();
+            var iterator = jobs.values().iterator();
+            while (iterator.hasNext()) {
+                Job job = iterator.next();
+                if (job.state.isTerminal() && job.finishedInstant != null
+                        && job.finishedInstant.isBefore(cutoff)) {
+                    iterator.remove();
+                    removed.add(new JobRef(job.owner, job.id));
+                }
+            }
+            return removed;
+        }
+    }
+
+    /** Removes the job that has been finished longest, if any; used to free disk space. */
+    public Optional<JobRef> removeOldestFinished() {
+        synchronized (lock) {
+            Optional<Job> oldest = jobs.values().stream()
+                    .filter(j -> j.state.isTerminal() && j.finishedInstant != null)
+                    .min(Comparator.comparing((Job j) -> j.finishedInstant));
+            oldest.ifPresent(j -> jobs.remove(j.id));
+            return oldest.map(j -> new JobRef(j.owner, j.id));
+        }
+    }
+
+    /** Every job that exists, of every owner (for finding folders that no job points at). */
+    public Set<JobRef> allJobs() {
+        synchronized (lock) {
+            Set<JobRef> all = new java.util.HashSet<>();
+            jobs.values().forEach(j -> all.add(new JobRef(j.owner, j.id)));
+            return all;
         }
     }
 
@@ -307,6 +368,12 @@ public final class JobManager implements AutoCloseable {
         }
     }
 
+    private void markFinished(Job job) {
+        Instant at = Instant.now(clock);
+        job.finishedInstant = at;
+        job.finishedAt = at.truncatedTo(ChronoUnit.SECONDS).toString();
+    }
+
     private String now() {
         return Instant.now(clock).truncatedTo(ChronoUnit.SECONDS).toString();
     }
@@ -366,7 +433,7 @@ public final class JobManager implements AutoCloseable {
                 // With no title given the job's title is just its link; let the runner name the folder
                 // after the video, playlist or channel instead.
                 String runTitle = job.spec.title().equals(job.spec.sourceUrl()) ? null : job.spec.title();
-                work = new DownloadJob(job.spec.sourceUrl(), runTitle, job.spec.options());
+                work = new DownloadJob(job.spec.sourceUrl(), runTitle, job.spec.options(), job.owner, job.id);
             }
             try {
                 runner.run(work, attempt, new Context(job));
@@ -375,7 +442,7 @@ public final class JobManager implements AutoCloseable {
                     job.progress = 100.0;
                     job.speed = "--";
                     job.eta = "--";
-                    job.finishedAt = now();
+                    markFinished(job);
                     applyLog(job, "[done] Finished");
                     setState(job, JobState.COMPLETED);
                 }
@@ -386,7 +453,7 @@ public final class JobManager implements AutoCloseable {
                         setState(job, JobState.PAUSED);
                     } else {
                         job.stopRequested = Stop.NONE;
-                        job.finishedAt = now();
+                        markFinished(job);
                         setState(job, JobState.CANCELLED);
                     }
                 }
@@ -398,7 +465,7 @@ public final class JobManager implements AutoCloseable {
                     job.failureFix = advice.fix();
                     applyLog(job, "[error] " + message);
                     job.stopRequested = Stop.NONE;
-                    job.finishedAt = now();
+                    markFinished(job);
                     setState(job, JobState.FAILED);
                 }
             }

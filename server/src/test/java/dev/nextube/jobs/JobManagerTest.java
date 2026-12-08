@@ -45,6 +45,11 @@ class JobManagerTest {
         return new JobManager(runner, limits, Clock.systemUTC(), System::nanoTime, Duration.ZERO);
     }
 
+    private static JobManager manager(JobRunner runner, Clock clock) {
+        return new JobManager(runner, new JobManager.Limits(2, 500, 1000, 1000), clock, System::nanoTime,
+                Duration.ZERO);
+    }
+
     private static void waitFor(BooleanSupplier condition) throws InterruptedException {
         long deadline = System.nanoTime() + WAIT.toNanos();
         while (!condition.getAsBoolean()) {
@@ -473,6 +478,107 @@ class JobManagerTest {
                 assertEquals("completed", m.get(OWNER, id).state());
             }
             assertEquals(5, m.list(OWNER).size());
+        }
+    }
+
+    @Test
+    void aFinishedJobCanBeDeletedAndIsThenGone() throws Exception {
+        try (JobManager m = manager((j, attempt, ctx) -> { }, 2, 500)) {
+            String id = m.create(OWNER, job("T")).id();
+            m.awaitIdle(WAIT);
+            JobManager.JobRef ref = m.delete(OWNER, id);
+            assertEquals(new JobManager.JobRef(OWNER, id), ref);
+            assertThrows(JobNotFoundException.class, () -> m.get(OWNER, id));
+            assertTrue(m.list(OWNER).isEmpty());
+            assertThrows(JobNotFoundException.class, () -> m.delete(OWNER, id));   // already gone
+        }
+    }
+
+    @Test
+    void anUnfinishedJobCannotBeDeleted() throws Exception {
+        CountDownLatch gate = new CountDownLatch(1);
+        try (JobManager m = manager((j, attempt, ctx) -> gate.await(5, TimeUnit.SECONDS), 2, 500)) {
+            String id = m.create(OWNER, job("T")).id();
+            waitForState(m, id, "running");
+            InvalidTransitionException e = assertThrows(InvalidTransitionException.class, () -> m.delete(OWNER, id));
+            assertTrue(e.getMessage().contains("Cancel it first"));
+            assertEquals("running", m.get(OWNER, id).state());
+            gate.countDown();
+            m.awaitIdle(WAIT);
+        }
+    }
+
+    @Test
+    void youCannotDeleteSomeoneElsesJob() throws Exception {
+        try (JobManager m = manager((j, attempt, ctx) -> { }, 2, 500)) {
+            String id = m.create(OWNER, job("T")).id();
+            m.awaitIdle(WAIT);
+            assertThrows(JobNotFoundException.class, () -> m.delete(OTHER, id));
+            assertEquals("completed", m.get(OWNER, id).state());
+        }
+    }
+
+    @Test
+    void onlyOldFinishedJobsAreRemovedByTime() throws Exception {
+        TestClock clock = TestClock.atRealNow();
+        CountDownLatch gate = new CountDownLatch(1);
+        try (JobManager m = manager((j, attempt, ctx) -> {
+            if (j.title().equals("blocked")) {
+                gate.await(5, TimeUnit.SECONDS);
+            }
+        }, clock)) {
+            String oldJob = m.create(OWNER, job("old")).id();
+            waitForState(m, oldJob, "completed");
+            String blocked = m.create(OWNER, job("blocked")).id();
+            waitForState(m, blocked, "running");
+            clock.advance(Duration.ofHours(2));
+            String newer = m.create(OWNER, job("new")).id();
+            waitForState(m, newer, "completed");
+
+            List<JobManager.JobRef> removed = m.removeFinishedBefore(clock.now().minus(Duration.ofHours(1)));
+            assertEquals(List.of(new JobManager.JobRef(OWNER, oldJob)), removed);
+            assertThrows(JobNotFoundException.class, () -> m.get(OWNER, oldJob));
+            assertEquals("running", m.get(OWNER, blocked).state());          // unfinished: never removed
+            assertEquals("completed", m.get(OWNER, newer).state());           // finished too recently
+            gate.countDown();
+            m.awaitIdle(WAIT);
+        }
+    }
+
+    @Test
+    void theOldestFinishedJobIsEvictedFirst() throws Exception {
+        TestClock clock = TestClock.atRealNow();
+        try (JobManager m = manager((j, attempt, ctx) -> { }, clock)) {
+            String first = m.create(OWNER, job("1")).id();
+            m.awaitIdle(WAIT);
+            clock.advance(Duration.ofMinutes(5));
+            String second = m.create(OTHER, job("2")).id();
+            m.awaitIdle(WAIT);
+
+            assertEquals(new JobManager.JobRef(OWNER, first), m.removeOldestFinished().orElseThrow());
+            assertEquals(new JobManager.JobRef(OTHER, second), m.removeOldestFinished().orElseThrow());
+            assertTrue(m.removeOldestFinished().isEmpty());
+        }
+    }
+
+    @Test
+    void allJobsListsEveryOwnersJobs() throws Exception {
+        try (JobManager m = manager((j, attempt, ctx) -> { }, 2, 500)) {
+            String a = m.create(OWNER, job("a")).id();
+            String b = m.create(OTHER, job("b")).id();
+            m.awaitIdle(WAIT);
+            assertEquals(java.util.Set.of(new JobManager.JobRef(OWNER, a), new JobManager.JobRef(OTHER, b)),
+                    m.allJobs());
+        }
+    }
+
+    @Test
+    void theRunnerIsToldWhoOwnsTheJobAndWhichJobItIs() throws Exception {
+        List<String> seen = Collections.synchronizedList(new ArrayList<>());
+        try (JobManager m = manager((j, attempt, ctx) -> seen.add(j.owner() + "/" + j.jobId()), 2, 500)) {
+            String id = m.create(OWNER, job("T")).id();
+            m.awaitIdle(WAIT);
+            assertEquals(List.of(OWNER + "/" + id), seen);
         }
     }
 }

@@ -1,6 +1,7 @@
 package dev.nextube.jobs;
 
 import dev.nextube.api.ClientLimits;
+import dev.nextube.core.DownloadLimits;
 import dev.nextube.core.DownloadOptions;
 import dev.nextube.core.Formatting;
 import dev.nextube.core.NextubeException;
@@ -8,6 +9,8 @@ import dev.nextube.core.ReasonCode;
 import dev.nextube.core.SessionId;
 import dev.nextube.core.YoutubeUrl;
 import dev.nextube.core.YoutubeUrls;
+import dev.nextube.storage.JobStorage;
+import dev.nextube.storage.StorageQuota;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -46,10 +49,15 @@ public class JobsController {
 
     private final JobManager manager;
     private final ClientLimits limits;
+    private final StorageQuota quota;
+    private final DownloadLimits downloadLimits;
 
-    public JobsController(JobManager manager, ClientLimits limits) {
+    public JobsController(JobManager manager, ClientLimits limits, StorageQuota quota,
+                          DownloadLimits downloadLimits) {
         this.manager = manager;
         this.limits = limits;
+        this.quota = quota;
+        this.downloadLimits = downloadLimits;
     }
 
     /**
@@ -69,12 +77,18 @@ public class JobsController {
                           @Valid @RequestBody CreateJobRequest request, HttpServletRequest http) {
         String owner = SessionId.require(session, null);
         limits.checkCreate(http);
+        quota.checkRoom(JobStorage.keyOf(owner));
         if (request.type() != null && !request.type().equals("download")) {
             throw new NextubeException(ReasonCode.INVALID_OPTIONS, "type must be \"download\"");
         }
         YoutubeUrl source = YoutubeUrls.classify(request.url())
                 .orElseThrow(() -> new NextubeException(ReasonCode.INVALID_URL));
         DownloadOptions options = request.options() != null ? request.options() : DownloadOptions.defaults();
+        int maxItems = downloadLimits.maxItems();
+        if (maxItems > 0 && options.selectedIds() != null && options.selectedIds().size() > maxItems) {
+            throw new NextubeException(ReasonCode.LIMIT_REACHED, "You can download at most " + maxItems
+                    + " videos at a time. Untick some and try again.");
+        }
         String title = request.title() != null && !request.title().isBlank()
                 ? request.title().strip() : source.url();
         String thumbnail = request.thumbnail() != null && !request.thumbnail().isBlank()
