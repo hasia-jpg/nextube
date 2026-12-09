@@ -85,6 +85,7 @@ The site is marked `noindex` (`.figma/make/site.json`), so search engines are to
 3. Add a small audio-only job. On the Queue screen the progress should move. In the Network tab the `events` request stays open and shows events arriving.
 4. When the job completes, click **Files** on its card: the file should be listed with a Download link. Also try **Download all as ZIP** on a job with two or more files, and **Delete**, which removes the job and its files.
 5. Look on the backend: the file appears under `/data/sessions/<long hash>/<job id>/files/`.
+6. Cookies (needs a real cookies.txt exported from a browser signed in to YouTube, ideally a secondary account). In Settings choose **Upload cookies.txt**: the status should change to Loaded with a cookie count and an expiry about 24 hours away. Then download an age-restricted video: the job log should say "Using your uploaded cookies" and the download should succeed where it failed with `age_restricted` before. Afterwards check that `/data/cookies/` holds one file for your session, that no `cookies.txt` is left inside the job folder, and that **Delete cookies** removes the file. Cookies set to expire (`NEXTUBE_COOKIES_TTL_HOURS`) disappear on their own.
 
 Vercel proxies the live event stream as long as the backend keeps sending data at least every 120 seconds. The server sends a ping every 15 seconds, so this should hold, but it is worth watching in step 3.
 

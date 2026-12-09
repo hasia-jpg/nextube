@@ -99,8 +99,9 @@ The port is done one tool at a time, behind small interfaces, with the Python im
 | `GET /api/files/{token}` | Serves a signed link; no header needed |
 | `DELETE /api/jobs/{id}` | Remove a finished job and its files |
 | `GET /api/system/status` | yt-dlp, ffmpeg and Deno readiness and versions |
+| `PUT`, `GET`, `DELETE /api/cookies` | The session's cookies.txt (cleaned, expires in 24 hours) |
 
-All job endpoints need the `X-Nextube-Session` header. A job that belongs to another session is answered exactly like one that does not exist (`404 job_not_found`). Errors have one shape: `{"code", "message"}`. Transcript, code, convert and cookies endpoints do not exist yet.
+All job endpoints need the `X-Nextube-Session` header. A job that belongs to another session is answered exactly like one that does not exist (`404 job_not_found`). Errors have one shape: `{"code", "message"}`. Transcript, code and convert endpoints do not exist yet.
 
 ## 9. Storage and layout
 
@@ -111,7 +112,7 @@ Each job has a folder named by a hash of the session id, so the session id (whic
 ## 10. Security and privacy
 
 - **Anonymous sessions:** a random UUID per browser is the only access control, so it is never logged by the app and never put in a path. Limits per visitor and per address stop one person from using the whole server.
-- **Cookies (planned):** an uploaded `cookies.txt` would be written to the job's own folder with restricted permissions, used by that job only and deleted with it or on request; never logged. The UI explains that cookies grant access to a YouTube account and recommends a secondary account.
+- **Cookies:** an uploaded `cookies.txt` is cleaned down to YouTube and Google cookies, stored under a hash of the session id with owner-only permissions, expires after 24 hours and can be deleted at any time. Each run gets its own copy in the job folder, deleted when the run ends. Never logged or echoed in errors. The UI explains that cookies grant access to a YouTube account and recommends a secondary account.
 - **Input validation:** only YouTube links are accepted (other hosts, user-info and custom ports are rejected); file names go through `safeName`; `selectedIds` must look like video ids.
 - **File serving:** always as downloads (`attachment`, `nosniff`); a path is refused unless it is a plain, visible file inside the job's `files` folder, after following symlinks; partial and hidden files are never served.
 - **Abuse protection:** per-address rate limits (needs the real client address, see `trust-forwarded-for` in `DEPLOYMENT.md`), per-session and server-wide job limits, and per-job size, count and duration caps.

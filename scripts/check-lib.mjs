@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { mapJob, applyJobEvent, upsertJob, isTerminal, formatCreatedAt, MAX_LOG_LINES } from '../node_modules/.cache/nextube-checks/lib/jobs.js';
-import { formatBytes } from '../node_modules/.cache/nextube-checks/lib/format.js';
+import { formatBytes, timeLeft } from '../node_modules/.cache/nextube-checks/lib/format.js';
 import { buildDownloadOptions, speedLimitFromLabel } from '../node_modules/.cache/nextube-checks/lib/downloadOptions.js';
-import { inspect, jobAction, watchJob, listJobFiles, deleteJob, serverUrl, ApiError, API_BASE } from '../node_modules/.cache/nextube-checks/lib/api.js';
+import { inspect, jobAction, getCookiesStatus, uploadCookies, deleteCookies, MAX_COOKIES_BYTES, watchJob, listJobFiles, deleteJob, serverUrl, ApiError, API_BASE } from '../node_modules/.cache/nextube-checks/lib/api.js';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
 const dto = (o = {}) => ({ id: 'a1', title: 'T', sourceType: 'Playlist', sourceUrl: 'u', formatLabel: 'f', progress: 37.56789,
@@ -156,4 +156,37 @@ let streamUrl;
 globalThis.EventSource = class { constructor(u) { streamUrl = u; } addEventListener() {} close() {} };
 watchJob('a/b', () => {});
 assert.match(streamUrl, /^\/api\/jobs\/a%2Fb\/events\?session=[A-Za-z0-9_-]{16,64}$/);
+// timeLeft
+assert.equal(timeLeft('2026-12-05T11:00:00Z', NOW), '23 h');
+assert.equal(timeLeft('2026-12-04T12:45:30Z', NOW), '45 min');
+assert.equal(timeLeft('2026-12-04T12:00:20Z', NOW), 'under a minute');
+assert.equal(timeLeft('2026-12-04T11:59:00Z', NOW), 'expired');
+assert.equal(timeLeft('nope', NOW), '');
+
+// cookies calls: plain text body, session header, 204 on delete
+{
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init });
+    if (init.method === 'DELETE') return new Response(null, { status: 204 });
+    if (init.method === 'PUT') return new Response(JSON.stringify({ present: true, count: 2, savedAt: 'a', expiresAt: 'b', ignored: 1 }), { status: 200 });
+    return new Response(JSON.stringify({ present: false, count: null, savedAt: null, expiresAt: null, ignored: null }), { status: 200 });
+  };
+  try {
+    assert.equal((await getCookiesStatus()).present, false);
+    const up = await uploadCookies('# Netscape HTTP Cookie File\n');
+    assert.equal(up.count, 2); assert.equal(up.ignored, 1);
+    assert.equal(calls[1].init.method, 'PUT');
+    assert.equal(calls[1].init.body, '# Netscape HTTP Cookie File\n');
+    assert.match(calls[1].init.headers['Content-Type'], /^text\/plain/);
+    assert.ok(calls[1].init.headers['X-Nextube-Session'], 'session header is sent');
+    assert.equal(await deleteCookies(), undefined);
+    assert.equal(calls[2].init.method, 'DELETE');
+    assert.equal(MAX_COOKIES_BYTES, 524288);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
 console.log('ALL CHECKS PASSED');

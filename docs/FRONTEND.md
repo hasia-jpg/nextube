@@ -91,7 +91,8 @@ Replace the mock data and simulated behaviour one area at a time. Each row names
 | `MOCK_TRANSCRIPT_RESULTS` | Mock results | Transcript job, then `GET /api/transcripts/{video_id}` |
 | `MOCK_CODE_ITEMS` | Mock snippets and repos | Code-extract job, then `GET /api/code/{video_id}` |
 | `INITIAL_HISTORY` | Mock list | `GET /api/history` |
-| Settings: cookies, proxy, tool status | Local state | `POST` and `DELETE /api/cookies`, `GET /api/system/status` |
+| Settings: cookies, tool status | Connected | `GET`, `PUT`, `DELETE /api/cookies`, `GET /api/system/status` |
+| Settings: proxy, defaults, notifications | Local state only | not planned yet |
 | `AuthModal` | Form only | `POST /api/auth/signup`, `login`; `GET /api/auth/me` |
 
 Suggested order of work:

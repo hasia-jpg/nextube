@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Cookie,
@@ -9,6 +9,15 @@ import {
 } from 'lucide-react';
 import { ThemeMode } from '../../types/nextube';
 import { useSystemStatus } from '../../lib/useSystemStatus';
+import {
+  ApiError,
+  CookiesStatus,
+  deleteCookies,
+  getCookiesStatus,
+  MAX_COOKIES_BYTES,
+  uploadCookies,
+} from '../../lib/api';
+import { timeLeft } from '../../lib/format';
 import {
   Button,
   Chip,
@@ -30,12 +39,65 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 }) => {
   const [defaultQuality, setDefaultQuality] = useState<'Best' | '1080p' | '720p'>('1080p');
   const [prefLangs, setPrefLangs] = useState<string[]>(['en', 'en-US']);
-  const [cookiesUploaded, setCookiesUploaded] = useState(true);
-  const [cookiesName, setCookiesName] = useState('youtube_cookies.txt (4.2 KB)');
+  const [cookies, setCookies] = useState<CookiesStatus | null>(null);
+  const [cookiesBusy, setCookiesBusy] = useState(false);
+  const [cookiesUnknown, setCookiesUnknown] = useState(false);
+  const cookieInput = useRef<HTMLInputElement>(null);
   const [proxyUrl, setProxyUrl] = useState('');
   const [notifyDone, setNotifyDone] = useState(true);
   const [notifyErrors, setNotifyErrors] = useState(true);
   const system = useSystemStatus();
+
+  useEffect(() => {
+    let cancelled = false;
+    getCookiesStatus()
+      .then((status) => {
+        if (!cancelled) setCookies(status);
+      })
+      .catch(() => {
+        if (!cancelled) setCookiesUnknown(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const failureText = (error: unknown) => (error instanceof ApiError ? error.message : 'Something went wrong.');
+
+  const handleCookieFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > MAX_COOKIES_BYTES) {
+      onToast('File too large', `A cookies.txt is normally well under ${MAX_COOKIES_BYTES / 1024} KB.`);
+      return;
+    }
+    setCookiesBusy(true);
+    try {
+      const status = await uploadCookies(await file.text());
+      setCookies(status);
+      setCookiesUnknown(false);
+      const dropped = status.ignored ? ` ${status.ignored} other line(s) were left out.` : '';
+      onToast('cookies.txt saved', `${status.count} YouTube/Google cookies kept.${dropped}`);
+    } catch (error) {
+      onToast('Could not use that file', failureText(error));
+    } finally {
+      setCookiesBusy(false);
+    }
+  };
+
+  const handleCookieDelete = async () => {
+    setCookiesBusy(true);
+    try {
+      await deleteCookies();
+      setCookies({ present: false, count: null, savedAt: null, expiresAt: null, ignored: null });
+      onToast('Cookies deleted', 'Your cookies.txt was removed from the server');
+    } catch (error) {
+      onToast('Could not delete the cookies', failureText(error));
+    } finally {
+      setCookiesBusy(false);
+    }
+  };
+
+  const cookiesPresent = cookies?.present === true;
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -113,8 +175,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             <Cookie className="w-4 h-4 text-[var(--warning)]" />
             <h2 className="text-base font-semibold">Cookies Authentication (cookies.txt)</h2>
           </div>
-          <StatusBadge tone={cookiesUploaded ? 'success' : 'neutral'} dot>
-            {cookiesUploaded ? 'Loaded' : 'None'}
+          <StatusBadge tone={cookiesPresent ? 'success' : 'neutral'} dot>
+            {cookiesPresent ? 'Loaded' : cookiesUnknown ? 'Unknown' : cookies ? 'None' : 'Checking'}
           </StatusBadge>
         </div>
         <p className="text-xs text-[var(--muted)] leading-relaxed">
@@ -123,38 +185,51 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         <div className="p-3 rounded-xl bg-[var(--bg)] border border-[var(--border)] flex items-start gap-2.5 text-xs text-[var(--muted)]">
           <Shield className="w-4 h-4 text-[var(--success)] shrink-0 mt-0.5" />
           <span>
-            <strong className="text-[var(--text)]">Privacy note:</strong> Your cookies.txt is
-            used only to run your own jobs, kept for the length of the job, and never logged. Cookies
-            give access to a YouTube account, so consider using a secondary account. You can
-            delete the file at any time.
+            <strong className="text-[var(--text)]">Privacy note:</strong> Only your YouTube and
+            Google cookies are kept; everything else in the file is thrown away on upload. They are
+            used only for your own downloads, are never logged, and are deleted after 24 hours or
+            when you press Delete. Cookies give access to a YouTube account, so consider using a
+            secondary account.
           </span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-xs font-mono text-[var(--text)]">
-            {cookiesUploaded ? cookiesName : 'No cookies file configured'}
+            {cookiesPresent
+              ? `${cookies?.count ?? 0} cookies saved${
+                  cookies?.expiresAt ? ` · expires in ${timeLeft(cookies.expiresAt)}` : ''
+                }`
+              : cookiesUnknown
+                ? 'Could not reach the server'
+                : 'No cookies file saved'}
           </span>
           <div className="flex items-center gap-2">
+            <input
+              ref={cookieInput}
+              type="file"
+              accept=".txt,text/plain"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = ''; // so choosing the same file again still triggers
+                void handleCookieFile(file);
+              }}
+            />
             <Button
               variant="outline"
               size="sm"
+              disabled={cookiesBusy}
               icon={<Upload className="w-3.5 h-3.5" />}
-              onClick={() => {
-                setCookiesUploaded(true);
-                setCookiesName('youtube_cookies.txt (4.2 KB)');
-                onToast('cookies.txt uploaded', 'Used only for your own downloads');
-              }}
+              onClick={() => cookieInput.current?.click()}
             >
-              Upload cookies.txt
+              {cookiesPresent ? 'Replace cookies.txt' : 'Upload cookies.txt'}
             </Button>
-            {cookiesUploaded && (
+            {cookiesPresent && (
               <Button
                 variant="danger"
                 size="sm"
+                disabled={cookiesBusy}
                 icon={<Trash2 className="w-3.5 h-3.5" />}
-                onClick={() => {
-                  setCookiesUploaded(false);
-                  onToast('Cookies deleted', 'Your cookies.txt was removed');
-                }}
+                onClick={() => void handleCookieDelete()}
               >
                 Delete cookies
               </Button>

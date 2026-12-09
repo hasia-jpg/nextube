@@ -104,6 +104,36 @@ export function serverUrl(path: string): string {
   return API_BASE + path;
 }
 
+/** What the server says about this browser's stored cookies.txt (never its content). */
+export interface CookiesStatus {
+  present: boolean;
+  count: number | null;
+  savedAt: string | null;
+  expiresAt: string | null;
+  /** Lines dropped on upload (other sites, malformed). Only set right after an upload. */
+  ignored: number | null;
+}
+
+/** The largest cookies.txt the server accepts. */
+export const MAX_COOKIES_BYTES = 512 * 1024;
+
+export function getCookiesStatus(): Promise<CookiesStatus> {
+  return request<CookiesStatus>('/api/cookies');
+}
+
+/** Sends the file's text as plain text. The server keeps only YouTube and Google cookies. */
+export function uploadCookies(text: string): Promise<CookiesStatus> {
+  return request<CookiesStatus>('/api/cookies', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    body: text,
+  });
+}
+
+export function deleteCookies(): Promise<void> {
+  return request<void>('/api/cookies', { method: 'DELETE' });
+}
+
 export type JobAction = 'pause' | 'resume' | 'cancel' | 'retry';
 
 export function jobAction(id: string, action: JobAction): Promise<JobDto> {

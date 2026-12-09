@@ -37,6 +37,14 @@ What is still missing or worth knowing:
 4. **The Transcripts, Code extractor and Convert screens** still use mock data. The Queue screen's Files panel is where results come from today.
 5. The yt-dlp options behind the job limits (`--match-filters "duration <=? N & !is_live"`, `--max-downloads`, `--max-filesize`) were written from the yt-dlp documentation and have not been run against the real tool; see the check in `DEPLOYMENT.md`.
 
+## Cookies (age-restricted and members-only videos)
+
+- **Endpoints**, all with the session header: `PUT /api/cookies` (body is the file's text, `text/plain`, at most 512 KB), `GET /api/cookies` (is a file stored, how many cookies, when it expires; never the content), `DELETE /api/cookies`. Upload is rate-limited like job creation. Error: `400 invalid_cookies`.
+- **Cleaned on upload** (`CookieFile`): only valid Netscape lines for `youtube.com` and `google.com` (and their subdomains) are kept; cookies for every other site, malformed lines and control characters are dropped before anything is written. The response says how many were kept and how many lines were left out. Error messages never contain any of the file.
+- **Stored** (`CookieStore`) at `<data-dir>/cookies/<hash of session>.txt`, outside the job folders (so the clean-up and the disk count never touch it), owner-only permissions where the system has them, and **expires after `nextube.cookies.ttl-hours` (24)**. An expired file is deleted when it is next looked at and by a sweep every 10 minutes. A restart does not lose it; the 24-hour limit still applies.
+- **Used by jobs:** when a run starts, the session's cookies (if any) are copied to `<job folder>/cookies.txt` and passed to yt-dlp with `--cookies`; the copy is deleted when the run ends, success or not, because yt-dlp rewrites the file it is given. The job log says "Using your uploaded cookies". A job that is already running does not pick up a new upload; retry or resume it. Inspect (the link preview) does not use cookies yet.
+- **Not verified against the real service:** the Java and the validator are tested, but nobody has yet downloaded an age-restricted video with a real cookie file. See the check in `DEPLOYMENT.md`. Also note that YouTube may sign out or flag an account whose cookies are used from a data-centre address; this is why the UI recommends a secondary account.
+
 ## Built so far (Java)
 
 | Area | State |
@@ -52,8 +60,9 @@ What is still missing or worth knowing:
 | Jobs | `JobManager` (package `jobs`, no Spring): states `queued`, `running`, `paused`, `completed`, `failed`, `cancelled`; pause, resume, cancel, retry with the same rules as the Python version (a queued job is paused or cancelled by invalidating its pending run); failure reason and fix (`FailureAdvice`); log cap; throttled progress; at most `nextube.jobs.max-concurrent` jobs at once; live events (`snapshot`, then `state`, `progress`, `log`) through `Subscription`. In memory for now |
 | Job API | Every call needs the session header (see Access model). `JobsController`: `POST /api/jobs` (201), `GET /api/jobs`, `GET /api/jobs/{id}`, `POST /api/jobs/{id}/pause\|resume\|cancel\|retry`, `GET /api/jobs/{id}/events` (SSE, a ping comment every 15 s, ends when the job completes, fails or is cancelled). Errors: `job_not_found` (404), `invalid_state` (409), `invalid_options` (400), `invalid_url` (400). `JobsConfig` wires the manager to the real runner; downloads go to `nextube.data-dir` (default `./data`, ignored by git) |
 | Storage and delivery | `JobStorage`, `DownloadLinks`, `ZipStreamer`, `ContentDispositions`, `StorageQuota` (package `storage`) and `FilesController`: per-job folders, safe path resolution, signed links, ZIP, quotas |
+| Cookies | `CookieFile` (core, pure), `CookieStore` (storage), `CookiesController` (api); wiring in `JobsConfig` and `StorageConfig` |
 | Clean-up | `Janitor` (package `jobs`) with the retention, orphan and disk-cap rules above; `JobManager.delete`, `removeFinishedBefore`, `removeOldestFinished` |
-| Tests | 160 JUnit tests (a few skip on Windows, and `DownloadRunnerLiveTest` skips unless `NEXTUBE_LIVE` is set): 22 ported earlier (URLs, inspect mapping, durations, error classification, process runner) plus 19 for download options, formats and arguments, 24 for the progress parser, runner and process streaming, and 19 for jobs and failure advice. The Spring layer of the job API (controller, config, SSE) is compiled but not yet exercised by a test. `mvn test` passes on JDK 21 with Spring Boot 4.1.2, and yt-dlp accepted every flag `DownloadArgs` produces (checked by hand against the real tool with Deno installed) |
+| Tests | 179 JUnit tests (19 are the cookie ones: `CookieFileTest`, `CookieStoreTest`) (a few skip on Windows, and `DownloadRunnerLiveTest` skips unless `NEXTUBE_LIVE` is set): 22 ported earlier (URLs, inspect mapping, durations, error classification, process runner) plus 19 for download options, formats and arguments, 24 for the progress parser, runner and process streaming, and 19 for jobs and failure advice. The Spring layer of the job API (controller, config, SSE) is compiled but not yet exercised by a test. `mvn test` passes on JDK 21 with Spring Boot 4.1.2, and yt-dlp accepted every flag `DownloadArgs` produces (checked by hand against the real tool with Deno installed) |
 
 ## To port from the Python reference
 
@@ -75,14 +84,15 @@ The client code is in `src/lib/`: `api.ts` (calls and the SSE stream), `jobs.ts`
 | Queue screen | `GET /api/jobs`, `POST /api/jobs/{id}/pause\|resume\|cancel\|retry`, `GET /api/jobs/{id}/events` | Connected. Loads on start-up and when the Queue or Dashboard opens; follows every unfinished job live and closes the stream when the job ends. Delete removes a finished job and its files (`DELETE /api/jobs/{id}`); "Clear" only hides one in the browser |
 | Settings and Dashboard service panels | `GET /api/system/status` | Connected through `useSystemStatus()`; shows yt-dlp, ffmpeg and Deno, or "unreachable" |
 
+Settings cookies: connected (`getCookiesStatus`, `uploadCookies`, `deleteCookies`).
+
 Known gaps: the server has no separate "embed cover art" option, so the Download screen's cover toggle and the tags toggle both switch on `embedTags`; Transcripts, Code extractor and Convert screens still use mock data.
 
 ## Not built yet
 
-1. The cookies upload.
-2. Transcript, code-extraction (with GitHub links) and conversion jobs, based on the three original tools.
-3. Proxy support per job and the YouTube-blocking mitigations from `ARCHITECTURE.md`.
-4. CI that runs `mvn verify` and the Python-versus-Java parity checks. A Dockerfile exists (`server/Dockerfile`, see `DEPLOYMENT.md`) but has not been built or run yet.
+1. Transcript, code-extraction (with GitHub links) and conversion jobs, based on the three original tools.
+2. Proxy support per job and the YouTube-blocking mitigations from `ARCHITECTURE.md`.
+3. CI that runs `mvn verify` and the Python-versus-Java parity checks. A Dockerfile exists (`server/Dockerfile`, see `DEPLOYMENT.md`) but has not been built or run yet.
 
 ## Suggested next steps
 
