@@ -10,19 +10,17 @@ import {
   ListOrdered,
   RefreshCw,
 } from 'lucide-react';
-import { LibraryItem, NavRoute, QueueJob } from '../../types/nextube';
+import { NavRoute, QueueJob } from '../../types/nextube';
 import { Button, ProgressBar, StatusBadge } from '../ui/Primitives';
 import { useSystemStatus } from '../../lib/useSystemStatus';
 
 interface DashboardScreenProps {
   jobs: QueueJob[];
-  libraryItems: LibraryItem[];
   onNavigate: (route: NavRoute) => void;
 }
 
 export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   jobs,
-  libraryItems,
   onNavigate,
 }) => {
   const system = useSystemStatus();
@@ -31,32 +29,35 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     (j) => j.state === 'running' || j.state === 'queued' || j.state === 'paused'
   );
 
+  const readyJobs = jobs.filter((j) => j.state === 'completed');
+  const failedJobs = jobs.filter((j) => j.state === 'failed');
+
   const stats = [
     {
-      label: 'Downloads',
-      value: '128',
-      sub: '+12 this week',
+      label: 'Active',
+      value: String(activeJobs.length),
+      sub: 'running, queued or paused',
       icon: Download,
       tone: 'text-[var(--accent)]',
     },
     {
-      label: 'Transcripts',
-      value: '64',
-      sub: 'MD, VTT, JSON',
-      icon: FileText,
+      label: 'Ready to download',
+      value: String(readyJobs.length),
+      sub: 'finished in this browser',
+      icon: FolderOpen,
       tone: 'text-[var(--success)]',
     },
     {
-      label: 'Code Files',
-      value: '42',
-      sub: 'Java, Py, TS, C++',
-      icon: Code2,
+      label: 'Failed',
+      value: String(failedJobs.length),
+      sub: failedJobs.length ? 'open the Queue to retry' : 'nothing to fix',
+      icon: RefreshCw,
       tone: 'text-[var(--secondary)]',
     },
     {
-      label: 'Storage Used',
-      value: '14.2 GB',
-      sub: 'of 50 GB storage',
+      label: 'Files kept for',
+      value: '24 h',
+      sub: 'after a job finishes',
       icon: HardDrive,
       tone: 'text-[var(--warning)]',
     },
@@ -106,7 +107,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Workspace Dashboard</h1>
           <p className="text-xs sm:text-sm text-[var(--muted)] mt-0.5">
-            Overview of your study library, active jobs, and service status.
+            Your jobs in this browser and the status of the download tools.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -165,7 +166,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         })}
       </div>
 
-      {/* Active Jobs + Recent Library */}
+      {/* Active Jobs + Ready to download */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Active Jobs */}
         <div className="lg:col-span-7 tn-card p-5 space-y-4">
@@ -231,40 +232,48 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           )}
         </div>
 
-        {/* Recent Library Items */}
+        {/* Finished jobs whose files can still be downloaded */}
         <div className="lg:col-span-5 tn-card p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <FolderOpen className="w-4 h-4 text-[var(--secondary)]" />
-              <h2 className="text-base font-semibold">Recent Library</h2>
+              <h2 className="text-base font-semibold">Ready to download</h2>
             </div>
-            <Button variant="ghost" size="sm" onClick={() => onNavigate('library')}>
-              Open Library
+            <Button variant="ghost" size="sm" onClick={() => onNavigate('queue')}>
+              Open Queue
             </Button>
           </div>
-          <div className="space-y-2.5">
-            {libraryItems.slice(0, 4).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onNavigate('library')}
-                className="w-full flex items-center gap-3 p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] hover:border-[var(--accent)]/40 transition-colors text-left cursor-pointer"
-              >
-                <img
-                  src={item.thumbnail}
-                  alt={item.title}
-                  className="w-16 h-10 rounded-md object-cover shrink-0 border border-[var(--border)]"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs sm:text-sm font-medium truncate">{item.title}</div>
-                  <div className="flex items-center gap-2 mt-1">
-                    <span className="text-[11px] font-mono text-[var(--muted)]">{item.folder}</span>
-                    <span className="text-[11px] font-mono text-[var(--accent)]">{item.size}</span>
+          {readyJobs.length === 0 ? (
+            <p className="text-xs text-[var(--muted)]">
+              Finished jobs appear here with their files for 24 hours.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {readyJobs.slice(0, 4).map((job) => (
+                <button
+                  key={job.id}
+                  type="button"
+                  onClick={() => onNavigate('queue')}
+                  className="w-full flex items-center gap-3 p-2.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] hover:border-[var(--accent)]/40 transition-colors text-left cursor-pointer"
+                >
+                  {job.thumbnail ? (
+                    <img
+                      src={job.thumbnail}
+                      alt=""
+                      className="w-16 h-10 rounded-md object-cover shrink-0 border border-[var(--border)]"
+                    />
+                  ) : null}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs sm:text-sm font-medium truncate">{job.title}</div>
+                    <div className="flex items-center gap-2 mt-1">
+                      <span className="text-[11px] font-mono text-[var(--muted)]">{job.formatLabel}</span>
+                      <span className="text-[11px] font-mono text-[var(--accent)]">{job.createdAt}</span>
+                    </div>
                   </div>
-                </div>
-              </button>
-            ))}
-          </div>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

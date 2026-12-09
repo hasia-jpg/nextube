@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, FolderOpen, Play, RefreshCw } from 'lucide-react';
-import { LibraryItem } from '../../types/nextube';
+import { ArrowRight, Play, RefreshCw } from 'lucide-react';
 import {
   Button,
   Chip,
@@ -11,7 +10,6 @@ import {
 } from '../ui/Primitives';
 
 interface ConvertScreenProps {
-  libraryItems: LibraryItem[];
   onToast: (title: string, description?: string) => void;
 }
 
@@ -25,7 +23,7 @@ interface ConvertTask {
   status: 'running' | 'completed' | 'queued';
 }
 
-export const ConvertScreen: React.FC<ConvertScreenProps> = ({ libraryItems, onToast }) => {
+export const ConvertScreen: React.FC<ConvertScreenProps> = ({ onToast }) => {
   const [selectedSource, setSelectedSource] = useState('03-oop-inheritance.mp4');
   const [sourceSizeMb, setSourceSizeMb] = useState(342);
   const [targetFormat, setTargetFormat] = useState<'MP3' | 'M4A' | 'MP4' | 'WebM'>('MP3');
@@ -78,7 +76,7 @@ export const ConvertScreen: React.FC<ConvertScreenProps> = ({ libraryItems, onTo
       <div>
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Media Converter</h1>
         <p className="text-xs sm:text-sm text-[var(--muted)] mt-0.5">
-          Convert media from your Library with cloud FFmpeg and preview before/after file sizes.
+          Convert media with FFmpeg on the server and preview before/after file sizes.
         </p>
       </div>
 
@@ -96,32 +94,6 @@ export const ConvertScreen: React.FC<ConvertScreenProps> = ({ libraryItems, onTo
                 onToast('Loaded file', name);
               }}
             />
-
-            {/* Pick from Library */}
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 text-xs font-medium text-[var(--muted)]">
-                <FolderOpen className="w-3.5 h-3.5" />
-                Or pick from your Library
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {libraryItems.slice(0, 4).map((item) => {
-                  const primaryFile = item.files[0];
-                  return (
-                    <Chip
-                      key={item.id}
-                      mono
-                      selected={selectedSource === primaryFile.name}
-                      onClick={() => {
-                        setSelectedSource(primaryFile.name);
-                        setSourceSizeMb(item.sizeMb);
-                      }}
-                    >
-                      {primaryFile.name}
-                    </Chip>
-                  );
-                })}
-              </div>
-            </div>
           </div>
 
           {/* Target Format & Quality */}

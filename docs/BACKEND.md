@@ -34,7 +34,7 @@ What is still missing or worth knowing:
 1. **Jobs are in memory, by design** (see "Decisions"). After a restart the job list is empty, so earlier results can no longer be reached; their files are removed about an hour later by the orphan sweep.
 2. **"Skip already downloaded" now works per job.** The archive lives in the job's own folder, so it makes a retry or resume skip finished videos, but a new job for the same playlist downloads everything again.
 3. **Disk usage is measured by walking folders** when a job is created and when the clean-up runs. That is fine for a small server; a large one would keep a running total.
-4. **The Library, History, Transcripts, Code extractor and Convert screens** still use mock data. The Queue screen's Files panel is where results come from today.
+4. **The Transcripts, Code extractor and Convert screens** still use mock data. The Queue screen's Files panel is where results come from today.
 5. The yt-dlp options behind the job limits (`--match-filters "duration <=? N & !is_live"`, `--max-downloads`, `--max-filesize`) were written from the yt-dlp documentation and have not been run against the real tool; see the check in `DEPLOYMENT.md`.
 
 ## Built so far (Java)
@@ -75,7 +75,7 @@ The client code is in `src/lib/`: `api.ts` (calls and the SSE stream), `jobs.ts`
 | Queue screen | `GET /api/jobs`, `POST /api/jobs/{id}/pause\|resume\|cancel\|retry`, `GET /api/jobs/{id}/events` | Connected. Loads on start-up and when the Queue or Dashboard opens; follows every unfinished job live and closes the stream when the job ends. "Clear" only hides a finished job in the browser (there is no delete endpoint until jobs are stored in PostgreSQL) |
 | Settings and Dashboard service panels | `GET /api/system/status` | `getSystemStatus()` exists in `api.ts`; the screens still show the mock tool versions |
 
-Known gaps: the server has no separate "embed cover art" option, so the Download screen's cover toggle and the tags toggle both switch on `embedTags`; the Library, History, Transcripts, Code extractor and Convert screens still use mock data.
+Known gaps: the server has no separate "embed cover art" option, so the Download screen's cover toggle and the tags toggle both switch on `embedTags`; Transcripts, Code extractor and Convert screens still use mock data.
 
 ## Not built yet
 
@@ -89,4 +89,4 @@ Known gaps: the server has no separate "embed cover art" option, so the Download
 Differences from the Python option handling, on purpose: `selectedIds` entries must look like video ids (`A-Z a-z 0-9 _ -`), because they are placed in one `--match-filters` regular expression; `sinceDate` must be a real calendar date; the Python API's `match_filter` callback became the CLI filter `id ~= "^(?:a|b)$"`. The failure reason text with a suggested fix (`errors.py`, `classify_error`) is not ported yet; it belongs with the job states.
 
 1. Run the yt-dlp job-limit options against the real tool (see the check in `DEPLOYMENT.md`).
-3. Turn the Library screen into a view of the session's own files across jobs, or retire it in favour of the Queue's Files panel.
+3. (Done) Library and History screens were retired; the Queue's Files panel is where results come from.

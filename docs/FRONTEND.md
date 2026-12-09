@@ -30,12 +30,12 @@ Static checks done on the upload: every relative import resolves and every impor
 nextube/
   src/
     App.tsx                 app state, route switch, toasts, simulated job progress
-    types/nextube.ts        shared types (NavRoute, QueueJob, LibraryItem, ...)
+    types/nextube.ts        shared types (NavRoute, QueueJob, ...)
     data/mockData.ts        mock playlist, jobs, library, transcripts, code, history
     components/
       layout/AppShell.tsx   sidebar, top bar with global link field, mobile bottom bar
       screens/              Landing, Dashboard, Download, Transcripts, CodeExtractor,
-                            Convert, Library, Queue, History, Settings, DesignSystem
+                            Convert, Queue, Settings, DesignSystem
       modals/AuthModal.tsx  sign in / sign up
       ui/                   Primitives.tsx (badges, toggles, progress, code block, ...),
                             Logo, button, input, field, label, separator
@@ -54,9 +54,7 @@ nextube/
 | Transcripts | FR-15 to FR-19, FR-21: formats TXT/MD/JSON/SRT/VTT, status badges, viewer with search, workers/delay/proxy | Search is within one transcript |
 | Code Extractor | FR-22 to FR-28: language selector (Auto-detect, Java, Python, JavaScript, C++), source badges, wrap in class, ZIP, linked GitHub repos with repo ZIP, OCR Beta card | `TypeScript` exists in the data types but not in the selector |
 | Convert | FR-29, FR-30: MP3, M4A, MP4, WebM | Upload of local files (FR-31, P2) is shown |
-| Library | FR-32, FR-33: folders, grid and list, type chips, detail drawer, delete, storage meter | |
 | Queue | FR-34: states, progress, speed, ETA, pause, resume, cancel, logs, failure reason and fix | |
-| History | FR-35: table with re-run | |
 | Settings | FR-39, FR-40, FR-41: defaults, cookies, proxy, theme, yt-dlp and ffmpeg status | |
 | Auth modal | FR-38 (email form) | Not wired to anything |
 | Design System | Reference page for tokens and components | Reachable by route `design-system` only; hide it in production |
@@ -90,7 +88,6 @@ Replace the mock data and simulated behaviour one area at a time. Each row names
 | `INITIAL_QUEUE_JOBS`, `handleAddToQueue` | Local array | `GET /api/jobs`, `POST /api/jobs` |
 | Simulated progress `setInterval` in `App.tsx` | +3% every 1.8 s | `GET /api/jobs/{id}/events` (SSE) |
 | `handleUpdateJobState`, `handleCancelJob` | Local state change | `POST /api/jobs/{id}/pause`, `resume`, `cancel`, `retry` |
-| `INITIAL_LIBRARY_ITEMS`, `handleDeleteLibraryItems` | Local array | `GET /api/library`, file delete, `GET /api/files/{id}/download`, `POST /api/files/zip` |
 | `MOCK_TRANSCRIPT_RESULTS` | Mock results | Transcript job, then `GET /api/transcripts/{video_id}` |
 | `MOCK_CODE_ITEMS` | Mock snippets and repos | Code-extract job, then `GET /api/code/{video_id}` |
 | `INITIAL_HISTORY` | Mock list | `GET /api/history` |

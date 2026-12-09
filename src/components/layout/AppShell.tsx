@@ -5,8 +5,6 @@ import {
   Code2,
   Download,
   FileText,
-  FolderOpen,
-  History,
   Layers,
   LayoutDashboard,
   Link2,
@@ -61,9 +59,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     { id: 'transcripts', label: 'Transcripts', icon: FileText },
     { id: 'code-extractor', label: 'Code Extractor', icon: Code2 },
     { id: 'convert', label: 'Convert', icon: RefreshCw },
-    { id: 'library', label: 'Library', icon: FolderOpen },
     { id: 'queue', label: 'Queue', icon: ListOrdered, badge: queueBadgeCount },
-    { id: 'history', label: 'History', icon: History },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
@@ -71,7 +67,6 @@ export const AppShell: React.FC<AppShellProps> = ({
     { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
     { id: 'download', label: 'Download', icon: Download },
     { id: 'code-extractor', label: 'Code', icon: Code2 },
-    { id: 'library', label: 'Library', icon: FolderOpen },
     { id: 'queue', label: 'Queue', icon: ListOrdered, badge: queueBadgeCount },
   ];
 

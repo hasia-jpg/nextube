@@ -377,9 +377,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               />
             </h1>
             <p className="font-serif text-[17px] sm:text-xl text-[var(--hero-lede)] max-w-2xl mx-auto leading-relaxed">
-              Turn YouTube courses, playlists, and conference talks into a personal developer
-              library you can open from any browser—complete with 1080p video, searchable
-              Markdown transcripts, and extracted source code.
+              Paste a YouTube link and get videos, playlists, audio, subtitles, transcripts, and
+              extracted source code—no sign-up, nothing to install, files kept for 24 hours.
             </p>
 
             {/* Command-Style URL Detect Box */}

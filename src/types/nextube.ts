@@ -5,9 +5,7 @@ export type NavRoute =
   | 'transcripts'
   | 'code-extractor'
   | 'convert'
-  | 'library'
   | 'queue'
-  | 'history'
   | 'settings'
   | 'design-system';
 
@@ -133,38 +131,6 @@ export interface CodeExtractionItem {
     stars: string;
     description: string;
   };
-}
-
-export type MediaArtifactType = 'Video' | 'Audio' | 'Subtitles' | 'Transcript' | 'Code';
-
-export interface LibraryFile {
-  name: string;
-  type: MediaArtifactType;
-  size: string;
-}
-
-export interface LibraryItem {
-  id: string;
-  title: string;
-  channel: string;
-  folder: string;
-  thumbnail: string;
-  types: MediaArtifactType[];
-  size: string;
-  sizeMb: number;
-  date: string;
-  duration: string;
-  files: LibraryFile[];
-}
-
-export interface HistoryItem {
-  id: string;
-  title: string;
-  action: 'Download' | 'Transcript' | 'Code Extract' | 'Convert';
-  status: 'completed' | 'failed' | 'partial';
-  date: string;
-  sourceUrl: string;
-  details: string;
 }
 
 export interface ToastMessage {

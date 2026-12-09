@@ -6,19 +6,15 @@ import { ConvertScreen } from './components/screens/ConvertScreen';
 import { DashboardScreen } from './components/screens/DashboardScreen';
 import { DesignSystemScreen } from './components/screens/DesignSystemScreen';
 import { DownloadScreen } from './components/screens/DownloadScreen';
-import { HistoryScreen } from './components/screens/HistoryScreen';
 import { LandingPage } from './components/screens/LandingPage';
-import { LibraryScreen } from './components/screens/LibraryScreen';
 import { QueueScreen } from './components/screens/QueueScreen';
 import { SettingsScreen } from './components/screens/SettingsScreen';
 import { TranscriptsScreen } from './components/screens/TranscriptsScreen';
-import { INITIAL_HISTORY, INITIAL_LIBRARY_ITEMS, SAMPLE_PLAYLIST_URL } from './data/mockData';
+import { SAMPLE_PLAYLIST_URL } from './data/mockData';
 import { createJob, deleteJob, getJob, jobAction, JobAction, listJobs, watchJob } from './lib/api';
 import { applyJobEvent, isTerminal, mapJob, upsertJob } from './lib/jobs';
 import {
   CreateJobPayload,
-  HistoryItem,
-  LibraryItem,
   NavRoute,
   QueueJob,
   ThemeMode,
@@ -44,8 +40,6 @@ export default function App() {
   const [jobs, setJobs] = useState<QueueJob[]>([]);
   // One live stream per unfinished job; each entry closes its stream.
   const watchers = useRef(new Map<string, () => void>());
-  const [libraryItems, setLibraryItems] = useState<LibraryItem[]>(INITIAL_LIBRARY_ITEMS);
-  const [history] = useState<HistoryItem[]>(INITIAL_HISTORY);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   useEffect(() => {
@@ -183,20 +177,6 @@ export default function App() {
     }
   };
 
-  const handleDeleteLibraryItems = (ids: string[]) => {
-    setLibraryItems((prev) => prev.filter((item) => !ids.includes(item.id)));
-    pushToast('Deleted from Library', `${ids.length} item(s) removed`, 'info');
-  };
-
-  const handleRerunHistory = (item: HistoryItem) => {
-    setGlobalUrl(item.sourceUrl);
-    if (item.action === 'Transcript') setRoute('transcripts');
-    else if (item.action === 'Code Extract') setRoute('code-extractor');
-    else if (item.action === 'Convert') setRoute('convert');
-    else setRoute('download');
-    pushToast('Loaded from History', item.title);
-  };
-
   const activeQueueCount = jobs.filter(
     (j) => j.state === 'running' || j.state === 'queued' || j.state === 'paused'
   ).length;
@@ -207,7 +187,6 @@ export default function App() {
         return (
           <DashboardScreen
             jobs={jobs}
-            libraryItems={libraryItems}
             onNavigate={setRoute}
           />
         );
@@ -238,16 +217,6 @@ export default function App() {
       case 'convert':
         return (
           <ConvertScreen
-            libraryItems={libraryItems}
-            onToast={(t, d) => pushToast(t, d)}
-          />
-        );
-      case 'library':
-        return (
-          <LibraryScreen
-            items={libraryItems}
-            onDeleteItems={handleDeleteLibraryItems}
-            onNavigate={setRoute}
             onToast={(t, d) => pushToast(t, d)}
           />
         );
@@ -260,8 +229,6 @@ export default function App() {
             onNavigate={setRoute}
           />
         );
-      case 'history':
-        return <HistoryScreen items={history} onRerun={handleRerunHistory} />;
       case 'settings':
         return (
           <SettingsScreen
