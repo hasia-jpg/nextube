@@ -6,7 +6,7 @@ Version 0.2 · The backend is Java 21 with Spring Boot, in `server/` (see `serve
 
 1. **No accounts.** The app is open to everyone; see "Access model" below.
 2. **No database.** Jobs live in memory and files on disk, and nothing else is stored. A database would only matter for things this app does not have: accounts, history that outlives a day, or several servers sharing one queue. Finished jobs and their files are deleted after 24 hours anyway, so there is little worth saving. What this costs, knowingly:
-   - A restart or deploy loses the queue. Downloads in progress stop, the job list is empty, and the files they wrote are removed by the clean-up (an hour after the restart).
+   - A restart or deploy loses the queue. Downloads in progress stop, the job list is empty, and the files they wrote are removed by the clean-up (15 minutes after the restart).
    - Only one backend instance can run, because the job list is in that process. There is no queue shared between servers and no separate worker pool.
    - Memory use stays bounded: finished jobs are removed with their files after the retention time, and the per-visitor and server-wide limits cap the rest.
    - If this is ever reconsidered, the place to change is `JobManager`, which is the only code that holds job state.
@@ -27,11 +27,11 @@ Storage, delivery and clean-up, which make this safe enough to run in public, ar
 - **Deleting.** `DELETE /api/jobs/{id}` removes a finished job and its folder (409 `invalid_state` while it runs; cancel it first). The Queue screen's Delete button uses it.
 - **Limits on one job** (`nextube.limits.*`): at most 100 videos (yt-dlp `--max-downloads`; a request that ticks more is refused up front), 1 GiB per file (`--max-filesize`), 4 hours per video with live streams skipped (`--match-filters`, combined with the selection into one condition), and 2 GiB written in total, checked every two seconds while the job runs; a job that passes it is stopped and fails with a clear reason.
 - **Disk limits** (`nextube.storage.*`): 3 GiB per visitor and 20 GiB for the server. A new job is refused (`429 limit_reached`) when its visitor's folder or the whole area is full.
-- **Clean-up** (`Janitor`, every 10 minutes): finished jobs and their files are deleted 24 hours after they finish; job folders that no job points at (a restart empties the in-memory job list) are deleted once they are an hour old; if the area is still over its cap, the oldest finished jobs are deleted until it is not. Jobs that are queued, running or paused are never touched.
+- **Clean-up** (`Janitor`, every 10 minutes): finished jobs and their files are deleted 24 hours after they finish; job folders that no job points at (a restart empties the in-memory job list) are deleted once they are 15 minutes old; if the area is still over its cap, the oldest finished jobs are deleted until it is not. Jobs that are queued, running or paused are never touched.
 
 What is still missing or worth knowing:
 
-1. **Jobs are in memory, by design** (see "Decisions"). After a restart the job list is empty, so earlier results can no longer be reached; their files are removed about an hour later by the orphan sweep.
+1. **Jobs are in memory, by design** (see "Decisions"). After a restart the job list is empty, so earlier results can no longer be reached; their files are removed about 15 minutes later by the orphan sweep.
 2. **"Skip already downloaded" now works per job.** The archive lives in the job's own folder, so it makes a retry or resume skip finished videos, but a new job for the same playlist downloads everything again.
 3. **Disk usage is measured by walking folders** when a job is created and when the clean-up runs. That is fine for a small server; a large one would keep a running total.
 4. **The Transcripts, Code extractor and Convert screens** still use mock data. The Queue screen's Files panel is where results come from today.
@@ -72,8 +72,8 @@ The client code is in `src/lib/`: `api.ts` (calls and the SSE stream), `jobs.ts`
 |---|---|---|
 | Download screen preview and video table | `POST /api/inspect` | Connected. Looks the link up 500 ms after typing stops; shows the server's error message when it fails |
 | "Add to queue" | `POST /api/jobs` | Connected. Sends only the videos ticked in the table, the range, the since date and the options |
-| Queue screen | `GET /api/jobs`, `POST /api/jobs/{id}/pause\|resume\|cancel\|retry`, `GET /api/jobs/{id}/events` | Connected. Loads on start-up and when the Queue or Dashboard opens; follows every unfinished job live and closes the stream when the job ends. "Clear" only hides a finished job in the browser (there is no delete endpoint until jobs are stored in PostgreSQL) |
-| Settings and Dashboard service panels | `GET /api/system/status` | `getSystemStatus()` exists in `api.ts`; the screens still show the mock tool versions |
+| Queue screen | `GET /api/jobs`, `POST /api/jobs/{id}/pause\|resume\|cancel\|retry`, `GET /api/jobs/{id}/events` | Connected. Loads on start-up and when the Queue or Dashboard opens; follows every unfinished job live and closes the stream when the job ends. Delete removes a finished job and its files (`DELETE /api/jobs/{id}`); "Clear" only hides one in the browser |
+| Settings and Dashboard service panels | `GET /api/system/status` | Connected through `useSystemStatus()`; shows yt-dlp, ffmpeg and Deno, or "unreachable" |
 
 Known gaps: the server has no separate "embed cover art" option, so the Download screen's cover toggle and the tags toggle both switch on `embedTags`; Transcripts, Code extractor and Convert screens still use mock data.
 

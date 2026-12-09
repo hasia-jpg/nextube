@@ -107,7 +107,7 @@ Suggested order of work:
 The Figma Make design was written like a local desktop app. These were rewritten for the hosted product:
 
 - **Cookies privacy note (Settings):** now says cookies are encrypted on our servers, used only for your own jobs, never logged, and deletable at any time, with a recommendation to use a secondary account. The upload and delete toasts match.
-- **Output paths removed:** "Output Directory" (`~/NexTube/Library`) is now "Library Folder Layout" (`{Channel}/{Playlist}`). Log lines, toasts, onboarding and the landing demo no longer show `~/NexTube/...` paths.
+- **Output paths removed:** "Output Directory" (`~/NexTube/Library`) was first renamed "Library Folder Layout" and has since been removed, because the server decides where files go. Log lines, toasts, onboarding and the landing demo no longer show `~/NexTube/...` paths.
 - **Storage:** "Local Storage" is now "Cloud Storage", with "Files kept 30 days unless pinned"; the Dashboard says "of 50 GB storage".
 - **Tools:** "Tools Status" is now "Service Status" with no Update button, because users cannot update server tools. The failed-job button "Update yt-dlp" is now "Add cookies", and fix messages say to retry later or upload cookies.
 - **Landing page:** the fake CLI (`nextube fetch ...`, `nextube-cli — zsh`) is now a "Live job log" showing the same steps as web jobs; "100% Offline Library", "FFmpeg 7.1 Local" and "local developer workspace" are replaced with cloud and browser wording.
