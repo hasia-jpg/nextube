@@ -22,6 +22,8 @@ nextube:
     hours: ${NEXTUBE_RETENTION_HOURS:24}                          # finished jobs and their files are kept this long
     sweep-minutes: 10
     orphan-grace-minutes: 15            # folders no job points at; with no database every one left by a restart is garbage
+  cookies:
+    ttl-hours: ${NEXTUBE_COOKIES_TTL_HOURS:24}   # an uploaded cookies.txt is deleted this long after it was saved
   # Secret for signing download links (at least 16 characters). If empty a random one is made at start-up,
   # which is fine for one server: links last 10 minutes and simply stop working after a restart.
   download-secret: ${NEXTUBE_DOWNLOAD_SECRET:}

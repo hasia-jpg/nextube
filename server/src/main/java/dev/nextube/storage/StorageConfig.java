@@ -19,6 +19,14 @@ public class StorageConfig {
         return new JobStorage(Path.of(dataDir).resolve("sessions"));
     }
 
+    /** Cookie files live next to the job folders, not inside them. They expire after {@code ttl-hours}. */
+    @Bean(initMethod = "start", destroyMethod = "close")
+    public CookieStore cookieStore(
+            @Value("${nextube.data-dir:./data}") String dataDir,
+            @Value("${nextube.cookies.ttl-hours:24}") int ttlHours) {
+        return new CookieStore(Path.of(dataDir).resolve("cookies"), Duration.ofHours(ttlHours), Clock.systemUTC());
+    }
+
     @Bean
     public DownloadLimits downloadLimits(
             @Value("${nextube.limits.max-items-per-job:100}") int maxItems,

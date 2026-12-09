@@ -69,6 +69,7 @@ On Windows PowerShell use `curl.exe` and escape the quotes, or use `Invoke-RestM
 | `nextube.limits.max-items-per-job`, `max-file-size-bytes`, `max-duration-seconds`, `max-job-bytes` | 100, 1 GiB, 4 h, 2 GiB | What one download job may fetch |
 | `nextube.storage.max-session-bytes`, `max-total-bytes` | 3 GiB, 20 GiB | Stored files per visitor and overall |
 | `nextube.retention.hours` | 24 | How long finished jobs and files are kept |
+| `nextube.cookies.ttl-hours` | 24 (`NEXTUBE_COOKIES_TTL_HOURS`) | How long an uploaded cookies.txt is kept before it is deleted |
 | `nextube.download-secret` | random at start-up (`NEXTUBE_DOWNLOAD_SECRET`) | Signs download links |
 | `nextube.limits.trust-forwarded-for` | false (`NEXTUBE_TRUST_FORWARDED_FOR`) | Read the visitor's address from `X-Forwarded-For` (only behind a proxy you control) |
 

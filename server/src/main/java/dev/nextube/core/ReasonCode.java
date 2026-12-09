@@ -5,6 +5,8 @@ public enum ReasonCode {
     INVALID_URL("invalid_url", 400,
             "That doesn't look like a YouTube video, playlist or channel link."),
     INVALID_OPTIONS("invalid_options", 400, "Some download options are not valid."),
+    INVALID_COOKIES("invalid_cookies", 400,
+            "That file is not a cookies.txt in Netscape format with YouTube or Google cookies."),
     SESSION_REQUIRED("session_required", 400,
             "This request needs a valid session id. Reload the page and try again."),
     RATE_LIMITED("rate_limited", 429, "Too many requests. Please wait a moment and try again."),
