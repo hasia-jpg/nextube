@@ -45,7 +45,7 @@ What is still missing or worth knowing:
 - **Used by jobs:** when a run starts, the session's cookies (if any) are copied to `<job folder>/cookies.txt` and passed to yt-dlp with `--cookies`; the copy is deleted when the run ends, success or not, because yt-dlp rewrites the file it is given. The job log says "Using your uploaded cookies". A job that is already running does not pick up a new upload; retry or resume it. Inspect (the link preview) does not use cookies yet.
 - **Not verified against the real service:** the Java and the validator are tested, but nobody has yet downloaded an age-restricted video with a real cookie file. See the check in `DEPLOYMENT.md`. Also note that YouTube may sign out or flag an account whose cookies are used from a data-centre address; this is why the UI recommends a secondary account.
 
-## Transcripts (first part built: pure logic, not yet reachable from the API)
+## Transcripts (logic and runner built; not yet a job type or reachable from the API)
 
 Package `dev.nextube.transcripts`, no Spring and no processes, so it is fully unit tested:
 
@@ -55,7 +55,13 @@ Package `dev.nextube.transcripts`, no Spring and no processes, so it is fully un
 - `TranscriptIndex`: the `index.csv` (one row per video with its status); cells that start with `= + - @` are defused so a hostile video title cannot run as a spreadsheet formula.
 - `TranscriptStatus`: the Python tool's status codes (`ok`, `cached`, `disabled`, `no_transcript`, `unavailable`, `age_restricted`, `blocked`, `skipped`, `error`).
 
-**Still to build:** the runner (one yt-dlp call per video with `--skip-download`, `--write-subs` or `--write-auto-subs`, `--sub-langs` from the chooser, `--sub-format vtt`; the delay, retries and stop-on-block), classifying yt-dlp's errors into the statuses, a `transcript` job type in `JobManager`, the endpoints, and connecting the Transcripts screen. The parser has only been tested on hand-written samples of YouTube's format; run it on real files from a few videos before trusting the rolling-caption handling.
+- `TranscriptRunner`: the orchestration, with no Spring. For each video it runs `yt-dlp --dump-json` (the caption lists), chooses a track, then `yt-dlp --write-subs` or `--write-auto-subs --sub-langs <key> --sub-format vtt/best --convert-subs vtt` into a work folder, parses it, and writes one file per chosen format as `NN - Title.ext` into `<job>/files`, plus a combined markdown file and `index.csv`. Between videos it waits (`delayMillis`, at least 250 ms, at most 10 s). A temporary failure (`blocked`, `timeout`, `error`) is retried up to `retries` times (at most 5) with pauses of 2x, 4x, 8x the delay (capped at 30 s); private, unavailable, age-restricted and members-only videos are not retried. **When a video is still blocked after its retries, that video is `blocked`, every later one is `skipped`, and no more requests are sent.** If nothing at all was made because of a block, the job fails with `blocked`; if some transcripts were made, the job completes and the index shows the rest. yt-dlp reports a refused subtitle request as a warning with exit code 0; that is recognised as a block too. Raw captions are cached in `<job>/captions`, so retrying the same job reports `cached` for finished videos and makes no request for them.
+- `TranscriptOptions`: formats, languages (validated codes, at most 10), any-language, timestamps, combine, delay and retries, with the server's floor and caps applied.
+- `VideoInfo`: reads yt-dlp's JSON (already parsed to a map, with Spring's `JsonParserFactory` in the real wiring) for the id, title, language and caption keys; a language with an empty format list does not count.
+- Safety: video ids must be 11 characters of `[A-Za-z0-9_-]`, caption keys must not look like options (so a key like `--exec` is never passed on), and yt-dlp receives the URL after `--`.
+- `disabled` is never produced: yt-dlp does not say whether the owner turned captions off, so such a video shows as `no_transcript`.
+
+**Still to build:** a `transcript` job type in `JobManager` (the job holds the video list and `TranscriptOptions`; the manager calls `TranscriptRunner` the way it calls `DownloadRunner`, with the session's cookies copy and the same retry, pause and cancel behaviour), `POST /api/jobs` accepting the transcript options and a list of video ids, per-job limits (videos per job), and connecting the Transcripts screen. The parser and runner have only been tested with scripted yt-dlp output and hand-written samples; run a real job against a few videos (including one with automatic captions only) before trusting them.
 
 ## Built so far (Java)
 
