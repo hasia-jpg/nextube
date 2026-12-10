@@ -8,7 +8,7 @@ Version 0.2 · December 7, 2026. The November plan assumed accounts, a database 
 |---|---|---|
 | 0. Foundations | Spring Boot skeleton, URL detection, inspect, tool status, process runner | Done |
 | 1. Downloads | Download options and runner, in-memory job manager with pause, resume, cancel and retry, live SSE progress, anonymous sessions and limits, file delivery with signed links and ZIP, clean-up, Queue, Dashboard and Settings connected to the server | Built. Needs a real-world check against yt-dlp and a first deployment (Docker image not yet built or run) |
-| 2. Remaining tools | Transcripts (txt, md, json, srt, vtt) with the same statuses as the Python tool, code extraction from descriptions and pinned comments, conversion to MP3, M4A, MP4 and WebM | Cookies upload is built (needs a real-video check). Not started: transcripts, code, convert, in that order |
+| 2. Remaining tools | Transcripts (txt, md, json, srt, vtt) with the same statuses as the Python tool, code extraction from descriptions and pinned comments, conversion to MP3, M4A, MP4 and WebM | Cookies upload is built (needs a real-video check). Transcripts: parsing, language choice and the five output formats are built and tested; the runner, job type, API and screen are not. Not started: code, convert |
 | 3. Launch readiness | CI (`mvn verify`, `pnpm check:lib`, weekly yt-dlp run), proxy support, legal review, a decision on hosting and cost, accessibility audit | Not started |
 | Later, only if needed | GitHub link collection and repo ZIPs, OCR "find code on screen" (Watch Skill, may be dropped), a database and accounts if the product ever needs history or several servers | Not planned |
 

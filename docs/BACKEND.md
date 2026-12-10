@@ -45,6 +45,18 @@ What is still missing or worth knowing:
 - **Used by jobs:** when a run starts, the session's cookies (if any) are copied to `<job folder>/cookies.txt` and passed to yt-dlp with `--cookies`; the copy is deleted when the run ends, success or not, because yt-dlp rewrites the file it is given. The job log says "Using your uploaded cookies". A job that is already running does not pick up a new upload; retry or resume it. Inspect (the link preview) does not use cookies yet.
 - **Not verified against the real service:** the Java and the validator are tested, but nobody has yet downloaded an age-restricted video with a real cookie file. See the check in `DEPLOYMENT.md`. Also note that YouTube may sign out or flag an account whose cookies are used from a data-centre address; this is why the UI recommends a secondary account.
 
+## Transcripts (first part built: pure logic, not yet reachable from the API)
+
+Package `dev.nextube.transcripts`, no Spring and no processes, so it is fully unit tested:
+
+- `SubtitleParser`: reads yt-dlp's WebVTT and SRT into cues. YouTube's automatic captions repeat every line two or three times (rolling cues); when a file has the inline word-timing tags, a line that was already on screen is dropped, so each line is kept once at the time it first appeared. Written captions are left alone, so a genuinely repeated line survives. Also decodes entities, strips tags, sorts, and fixes overlapping or empty cue times.
+- `LanguageChooser`: picks the caption track from the priority list. Written captions in any priority language beat automatic ones; automatic captions count only in the original language (the `-orig` track, or the video's own language), because yt-dlp also lists machine translations into every language. "Any language" falls back to the video's own language, then the first written one, then the original automatic one.
+- `TranscriptRenderer`: TXT, MD, JSON, SRT and VTT, plus one combined markdown file for a playlist. With timestamps on, MD links each time to the video at that second. Caption text is escaped so it cannot become headings, links or HTML, and VTT text cannot contain markup.
+- `TranscriptIndex`: the `index.csv` (one row per video with its status); cells that start with `= + - @` are defused so a hostile video title cannot run as a spreadsheet formula.
+- `TranscriptStatus`: the Python tool's status codes (`ok`, `cached`, `disabled`, `no_transcript`, `unavailable`, `age_restricted`, `blocked`, `skipped`, `error`).
+
+**Still to build:** the runner (one yt-dlp call per video with `--skip-download`, `--write-subs` or `--write-auto-subs`, `--sub-langs` from the chooser, `--sub-format vtt`; the delay, retries and stop-on-block), classifying yt-dlp's errors into the statuses, a `transcript` job type in `JobManager`, the endpoints, and connecting the Transcripts screen. The parser has only been tested on hand-written samples of YouTube's format; run it on real files from a few videos before trusting the rolling-caption handling.
+
 ## Built so far (Java)
 
 | Area | State |
@@ -86,7 +98,7 @@ The client code is in `src/lib/`: `api.ts` (calls and the SSE stream), `jobs.ts`
 
 Settings cookies: connected (`getCookiesStatus`, `uploadCookies`, `deleteCookies`).
 
-Known gaps: the server has no separate "embed cover art" option, so the Download screen's cover toggle and the tags toggle both switch on `embedTags`; Transcripts, Code extractor and Convert screens still use mock data.
+Known gaps: the server has no separate "embed cover art" option, so the Download screen's cover toggle and the tags toggle both switch on `embedTags`; Transcripts, Code extractor and Convert screens still use mock data (the transcript server logic is only partly built, see above).
 
 ## Not built yet
 
