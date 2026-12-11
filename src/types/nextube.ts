@@ -83,35 +83,29 @@ export interface DownloadOptionsPayload {
 }
 
 /** Body of POST /api/jobs. */
+/** Settings of a transcript job; anything left out takes the server's default. */
+export interface TranscriptSettingsPayload {
+  formats?: string[];
+  languages?: string[];
+  anyLanguage?: boolean;
+  timestamps?: boolean;
+  combine?: boolean;
+  delayMillis?: number;
+  retries?: number;
+}
+
 export interface CreateJobPayload {
+  /** Omitted means "download". */
+  type?: 'download' | 'transcript';
   url: string;
   title?: string;
   thumbnail?: string;
-  options: DownloadOptionsPayload;
-}
-
-export type TranscriptStatus =
-  | 'ok'
-  | 'cached'
-  | 'no captions'
-  | 'blocked'
-  | 'age restricted'
-  | 'error';
-
-export interface TranscriptCue {
-  time: string;
-  seconds: number;
-  text: string;
-}
-
-export interface TranscriptVideoResult {
-  id: string;
-  title: string;
-  duration: string;
-  language: string;
-  status: TranscriptStatus;
-  wordCount: number;
-  cues: TranscriptCue[];
+  /** For a download job. */
+  options?: DownloadOptionsPayload;
+  /** For a transcript job: the videos to fetch, and their titles in the same order. */
+  videoIds?: string[];
+  videoTitles?: string[];
+  transcript?: TranscriptSettingsPayload;
 }
 
 export type CodeSource = 'Description' | 'Pinned comment' | 'Uploader comment';

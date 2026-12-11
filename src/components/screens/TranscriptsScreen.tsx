@@ -1,93 +1,128 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  CaptionsOff,
-  Check,
+  CheckSquare,
   ChevronDown,
   ChevronUp,
-  Copy,
-  Download,
   FileText,
   Link2,
-  Search,
+  ListVideo,
+  Plus,
+  Square,
 } from 'lucide-react';
-import { MOCK_TRANSCRIPT_RESULTS, SAMPLE_PLAYLIST_URL } from '../../data/mockData';
-import { TranscriptStatus } from '../../types/nextube';
-import {
-  BadgeTone,
-  Banner,
-  Button,
-  Chip,
-  EmptyState,
-  StatusBadge,
-  Toggle,
-} from '../ui/Primitives';
+import { ApiError, inspect } from '../../lib/api';
+import { buildTranscriptPayload, isLanguageCode } from '../../lib/transcriptOptions';
+import { CreateJobPayload, InspectResult } from '../../types/nextube';
+import { Banner, Button, Chip, SkeletonCard, StatusBadge, Toggle } from '../ui/Primitives';
 
 interface TranscriptsScreenProps {
   url: string;
   onUrlChange: (url: string) => void;
-  onToast: (title: string, description?: string) => void;
+  onAddToQueue: (payload: CreateJobPayload) => Promise<void>;
 }
 
-export const TranscriptsScreen: React.FC<TranscriptsScreenProps> = ({
-  url,
-  onUrlChange,
-  onToast,
-}) => {
-  const [activeUrl, setActiveUrl] = useState(url || SAMPLE_PLAYLIST_URL);
-  const [langPriority, setLangPriority] = useState<string[]>(['en', 'en-US']);
+type InspectState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'ready'; result: InspectResult }
+  | { status: 'error'; message: string };
+
+const INSPECT_DELAY_MS = 500;
+const FORMATS = ['TXT', 'MD', 'JSON', 'SRT', 'VTT'] as const;
+const PRESET_LANGUAGES = ['en', 'en-US', 'es', 'fr', 'de', 'pt', 'ja', 'hi', 'ar'];
+
+export const TranscriptsScreen: React.FC<TranscriptsScreenProps> = ({ url, onUrlChange, onAddToQueue }) => {
+  const [inspectState, setInspectState] = useState<InspectState>({ status: 'idle' });
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Languages in priority order: the first one ticked is tried first.
+  const [languages, setLanguages] = useState<string[]>(['en', 'en-US']);
+  const [extraLanguages, setExtraLanguages] = useState<string[]>([]);
+  const [customLanguage, setCustomLanguage] = useState('');
   const [anyLanguage, setAnyLanguage] = useState(false);
-  const [format, setFormat] = useState<'TXT' | 'MD' | 'JSON' | 'SRT' | 'VTT'>('MD');
-  const [includeTimestamps, setIncludeTimestamps] = useState(true);
-  const [combineFile, setCombineFile] = useState(true);
+  const [formats, setFormats] = useState<string[]>(['MD']);
+  const [timestamps, setTimestamps] = useState(true);
+  const [combine, setCombine] = useState(true);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [workers, setWorkers] = useState('4');
   const [delayMs, setDelayMs] = useState('350');
   const [retries, setRetries] = useState('3');
-  const [proxy, setProxy] = useState('');
 
-  const [selectedId, setSelectedId] = useState(MOCK_TRANSCRIPT_RESULTS[0].id);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showBlockedBanner, setShowBlockedBanner] = useState(true);
-  const [copied, setCopied] = useState(false);
-
-  const selectedVideo =
-    MOCK_TRANSCRIPT_RESULTS.find((v) => v.id === selectedId) || MOCK_TRANSCRIPT_RESULTS[0];
-
-  const statusTone = (status: TranscriptStatus): BadgeTone => {
-    switch (status) {
-      case 'ok':
-        return 'success';
-      case 'cached':
-        return 'cyan';
-      case 'no captions':
-        return 'neutral';
-      case 'blocked':
-        return 'warning';
-      case 'age restricted':
-        return 'violet';
-      case 'error':
-        return 'error';
+  useEffect(() => {
+    const trimmed = url.trim();
+    if (!trimmed) {
+      setInspectState({ status: 'idle' });
+      return;
     }
-  };
+    const controller = new AbortController();
+    setInspectState({ status: 'loading' });
+    const timer = setTimeout(() => {
+      inspect(trimmed, {}, controller.signal)
+        .then((result) => {
+          setInspectState({ status: 'ready', result });
+          setSelectedIds(result.items.map((v) => v.id));
+        })
+        .catch((error: unknown) => {
+          if (controller.signal.aborted) return;
+          setInspectState({
+            status: 'error',
+            message:
+              error instanceof ApiError || error instanceof Error ? error.message : 'Could not read this link.',
+          });
+        });
+    }, INSPECT_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [url]);
 
-  const toggleLang = (lang: string) => {
-    setLangPriority((prev) =>
-      prev.includes(lang) ? prev.filter((l) => l !== lang) : [...prev, lang]
+  const result = inspectState.status === 'ready' ? inspectState.result : null;
+  const items = result?.items ?? [];
+  const selected = useMemo(() => items.filter((v) => selectedIds.includes(v.id)), [items, selectedIds]);
+  const allSelected = items.length > 0 && selected.length === items.length;
+  const languageChoices = [...PRESET_LANGUAGES, ...extraLanguages.filter((l) => !PRESET_LANGUAGES.includes(l))];
+
+  const canSubmit =
+    result !== null && selected.length > 0 && formats.length > 0 && (anyLanguage || languages.length > 0) && !submitting;
+
+  const toggleVideo = (id: string) =>
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggleAll = () => setSelectedIds(allSelected ? [] : items.map((v) => v.id));
+  const toggleLanguage = (code: string) =>
+    setLanguages((prev) => (prev.includes(code) ? prev.filter((l) => l !== code) : [...prev, code]));
+  const toggleFormat = (format: string) =>
+    setFormats((prev) =>
+      prev.includes(format) ? (prev.length > 1 ? prev.filter((f) => f !== format) : prev) : [...prev, format],
     );
+
+  const addCustomLanguage = () => {
+    const code = customLanguage.trim();
+    if (!isLanguageCode(code)) return;
+    setExtraLanguages((prev) => (prev.includes(code) ? prev : [...prev, code]));
+    setLanguages((prev) => (prev.includes(code) ? prev : [...prev, code]));
+    setCustomLanguage('');
   };
 
-  const filteredCues = selectedVideo.cues.filter((c) =>
-    c.text.toLowerCase().includes(searchQuery.toLowerCase())
-  );
-
-  const handleCopyTranscript = () => {
-    const text = filteredCues
-      .map((c) => (includeTimestamps ? `[${c.time}] ${c.text}` : c.text))
-      .join('\n');
-    navigator.clipboard?.writeText(text).catch(() => {});
-    setCopied(true);
-    onToast('Transcript copied', `${filteredCues.length} lines copied as ${format}`);
-    setTimeout(() => setCopied(false), 1800);
+  const handleSubmit = async () => {
+    if (!result || !canSubmit) return;
+    setSubmitting(true);
+    try {
+      await onAddToQueue(
+        buildTranscriptPayload({
+          source: { url: result.url, title: result.title, thumbnail: result.thumbnail },
+          videos: selected.map((v) => ({ id: v.id, title: v.title })),
+          formats,
+          languages,
+          anyLanguage,
+          timestamps,
+          combine,
+          delayMs,
+          retries,
+        }),
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -96,288 +131,218 @@ export const TranscriptsScreen: React.FC<TranscriptsScreenProps> = ({
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Transcripts &amp; Captions</h1>
           <p className="text-xs sm:text-sm text-[var(--muted)] mt-0.5">
-            Batch-fetch YouTube subtitles and export clean, searchable study transcripts.
+            Fetch the captions of a video, playlist or channel as clean text, Markdown, JSON, SRT or VTT.
           </p>
         </div>
-        <Button
-          icon={<Download className="w-4 h-4" />}
-          onClick={() =>
-            onToast(
-              'Exported transcripts',
-              combineFile
-                ? `Saved combined_transcript.${format.toLowerCase()}`
-                : `Saved 2 files as ${format}`
-            )
-          }
-        >
-          Export {combineFile ? 'Combined' : 'All'} (.{format.toLowerCase()})
+        <Button size="lg" icon={<FileText className="w-4 h-4" />} onClick={handleSubmit} disabled={!canSubmit}>
+          Add to queue ({selected.length})
         </Button>
       </div>
 
-      {showBlockedBanner && (
-        <Banner
-          tone="warning"
-          title="Blocked by YouTube on 1 video — retry later"
-          description="YouTube rate-limited caption requests for 06. Rate Limited Lecture Mirror. Increase request delay or retry in 5 minutes."
-          action={
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => onToast('Retrying blocked video', 'Queued caption retry with 1200ms delay')}
-            >
-              Retry later
-            </Button>
-          }
-          onDismiss={() => setShowBlockedBanner(false)}
-        />
-      )}
-
-      {/* Configuration Card */}
       <div className="tn-card p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row gap-2">
-          <div className="relative flex-1">
-            <Link2 className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={activeUrl}
-              onChange={(e) => {
-                setActiveUrl(e.target.value);
-                onUrlChange(e.target.value);
-              }}
-              placeholder="Paste YouTube video or playlist URL..."
-              className="tn-input w-full pl-9 pr-3 py-2 text-xs sm:text-sm font-mono"
-            />
+        <div className="relative">
+          <Link2 className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={url}
+            onChange={(e) => onUrlChange(e.target.value)}
+            placeholder="Paste a YouTube video, playlist, or channel URL..."
+            className="tn-input w-full pl-9 pr-28 py-2.5 text-xs sm:text-sm font-mono"
+          />
+          {result && (
+            <span className="absolute right-2.5 top-1/2 -translate-y-1/2">
+              <StatusBadge tone="cyan" dot>
+                {result.kind.toUpperCase()}
+              </StatusBadge>
+            </span>
+          )}
+        </div>
+        {inspectState.status === 'idle' && (
+          <p className="text-xs text-[var(--muted)]">
+            Paste a link to see its videos. Nothing is fetched until you add it to the queue.
+          </p>
+        )}
+        {inspectState.status === 'loading' && <SkeletonCard />}
+        {inspectState.status === 'error' && (
+          <Banner tone="error" title="Could not read this link" description={inspectState.message} />
+        )}
+        {result && (
+          <div className="flex items-center gap-3 p-3 rounded-xl bg-[var(--bg)] border border-[var(--border)]">
+            {result.thumbnail && (
+              <img
+                src={result.thumbnail}
+                alt=""
+                className="w-24 h-14 rounded-lg object-cover border border-[var(--border)] shrink-0"
+              />
+            )}
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold truncate">{result.title}</h2>
+              <p className="text-xs font-mono text-[var(--muted)]">
+                {result.itemCount} {result.itemCount === 1 ? 'video' : 'videos'}
+                {result.truncated && ' (first part shown; the list has more)'}
+              </p>
+            </div>
           </div>
-          <Button
-            onClick={() => onToast('Fetching captions', 'Resolved 6 videos in playlist')}
-          >
-            Fetch Transcripts
-          </Button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Videos */}
+        <div className="lg:col-span-7 tn-card overflow-hidden">
+          <div className="p-4 border-b border-[var(--border)] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <ListVideo className="w-4 h-4 text-[var(--accent)]" />
+              <span className="text-sm font-semibold">Videos</span>
+              <span className="text-xs font-mono text-[var(--muted)]">
+                ({selected.length} of {items.length} ticked)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={toggleAll}
+              disabled={items.length === 0}
+              className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] hover:text-[var(--accent)] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            >
+              {allSelected ? (
+                <CheckSquare className="w-4 h-4 text-[var(--accent)]" />
+              ) : (
+                <Square className="w-4 h-4" />
+              )}
+              {allSelected ? 'Untick all' : 'Tick all'}
+            </button>
+          </div>
+          {items.length === 0 ? (
+            <p className="p-6 text-xs text-[var(--muted)]">The videos in the link will be listed here.</p>
+          ) : (
+            <ul className="max-h-[28rem] overflow-y-auto divide-y divide-[var(--border)]">
+              {items.map((video) => {
+                const checked = selectedIds.includes(video.id);
+                return (
+                  <li key={video.id}>
+                    <button
+                      type="button"
+                      onClick={() => toggleVideo(video.id)}
+                      className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-[var(--elevated)]/50 cursor-pointer"
+                    >
+                      {checked ? (
+                        <CheckSquare className="w-4 h-4 text-[var(--accent)] shrink-0" />
+                      ) : (
+                        <Square className="w-4 h-4 text-[var(--muted)] shrink-0" />
+                      )}
+                      <span className="w-8 shrink-0 text-xs font-mono text-[var(--muted)]">{video.index}</span>
+                      <span className="flex-1 min-w-0 text-xs sm:text-sm truncate">{video.title}</span>
+                      {video.hasCaptions === false && <StatusBadge tone="neutral">no captions</StatusBadge>}
+                      <span className="shrink-0 text-xs font-mono text-[var(--muted)]">{video.duration}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-2 border-t border-[var(--border)]">
-          {/* Language Priority */}
+        {/* Options */}
+        <div className="lg:col-span-5 tn-card p-4 sm:p-5 space-y-5">
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[var(--muted)]">Language Priority</span>
-              <Toggle label="Any" checked={anyLanguage} onChange={setAnyLanguage} />
+              <span className="text-xs font-medium text-[var(--muted)]">Language priority</span>
+              <Toggle label="Any language" checked={anyLanguage} onChange={setAnyLanguage} />
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {['en', 'en-US', 'es', 'de', 'ja', 'fr'].map((lang) => (
-                <Chip
-                  key={lang}
-                  mono
-                  selected={!anyLanguage && langPriority.includes(lang)}
-                  onClick={() => {
-                    setAnyLanguage(false);
-                    toggleLang(lang);
-                  }}
-                >
+              {languageChoices.map((lang) => (
+                <Chip key={lang} mono selected={languages.includes(lang)} onClick={() => toggleLanguage(lang)}>
                   {lang}
                 </Chip>
               ))}
             </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={customLanguage}
+                onChange={(e) => setCustomLanguage(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') addCustomLanguage();
+                }}
+                placeholder="Another code, e.g. pt-BR"
+                className="tn-input flex-1 px-2.5 py-1.5 text-xs font-mono"
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                icon={<Plus className="w-3.5 h-3.5" />}
+                disabled={!isLanguageCode(customLanguage)}
+                onClick={addCustomLanguage}
+              >
+                Add
+              </Button>
+            </div>
+            <p className="text-[11px] text-[var(--muted)]">
+              The first ticked language is tried first. Captions written by a person are preferred over
+              automatic ones. "Any language" falls back to the video's own language.
+            </p>
           </div>
 
-          {/* Format */}
           <div className="space-y-2">
-            <span className="text-xs font-medium text-[var(--muted)] block">Output Format</span>
+            <span className="text-xs font-medium text-[var(--muted)] block">Output formats</span>
             <div className="flex flex-wrap gap-1.5">
-              {(['TXT', 'MD', 'JSON', 'SRT', 'VTT'] as const).map((fmt) => (
-                <Chip key={fmt} mono selected={format === fmt} onClick={() => setFormat(fmt)}>
-                  {fmt}
+              {FORMATS.map((format) => (
+                <Chip key={format} mono selected={formats.includes(format)} onClick={() => toggleFormat(format)}>
+                  {format}
                 </Chip>
               ))}
             </div>
           </div>
 
-          {/* Toggles */}
           <div className="space-y-2.5">
-            <Toggle
-              label="Include timestamps"
-              checked={includeTimestamps}
-              onChange={setIncludeTimestamps}
-            />
-            <Toggle
-              label="Combine into one file"
-              checked={combineFile}
-              onChange={setCombineFile}
-            />
-          </div>
-        </div>
-
-        {/* Advanced Settings Collapsible */}
-        <div className="pt-2 border-t border-[var(--border)]">
-          <button
-            type="button"
-            onClick={() => setAdvancedOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
-          >
-            {advancedOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            Advanced settings (workers, delay, retries, proxy)
-          </button>
-          {advancedOpen && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3">
-              <div>
-                <label className="text-[11px] text-[var(--muted)] block mb-1">Workers</label>
-                <input
-                  type="number"
-                  value={workers}
-                  onChange={(e) => setWorkers(e.target.value)}
-                  className="tn-input w-full px-2.5 py-1.5 text-xs font-mono"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] text-[var(--muted)] block mb-1">Delay (ms)</label>
-                <input
-                  type="number"
-                  value={delayMs}
-                  onChange={(e) => setDelayMs(e.target.value)}
-                  className="tn-input w-full px-2.5 py-1.5 text-xs font-mono"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] text-[var(--muted)] block mb-1">Retries</label>
-                <input
-                  type="number"
-                  value={retries}
-                  onChange={(e) => setRetries(e.target.value)}
-                  className="tn-input w-full px-2.5 py-1.5 text-xs font-mono"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] text-[var(--muted)] block mb-1">HTTP/SOCKS Proxy</label>
-                <input
-                  type="text"
-                  value={proxy}
-                  onChange={(e) => setProxy(e.target.value)}
-                  placeholder="socks5://user:pass@proxy.example.com:1080"
-                  className="tn-input w-full px-2.5 py-1.5 text-xs font-mono"
-                />
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Split View: Status Table + Transcript Viewer */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Status Table */}
-        <div className="lg:col-span-5 tn-card overflow-hidden">
-          <div className="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between">
-            <span className="text-sm font-semibold">Video Status (6)</span>
-            <span className="text-[11px] font-mono text-[var(--muted)]">Click row to inspect</span>
-          </div>
-          <div className="divide-y divide-[var(--border)]">
-            {MOCK_TRANSCRIPT_RESULTS.map((item) => {
-              const active = item.id === selectedVideo.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setSelectedId(item.id)}
-                  className={`w-full text-left px-4 py-3 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
-                    active ? 'bg-[var(--accent)]/10' : 'hover:bg-[var(--elevated)]/40'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-medium truncate">{item.title}</div>
-                    <div className="text-[11px] font-mono text-[var(--muted)] mt-0.5">
-                      {item.duration} · {item.language} · {item.wordCount} words
-                    </div>
-                  </div>
-                  <StatusBadge tone={statusTone(item.status)} dot>
-                    {item.status}
-                  </StatusBadge>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Transcript Viewer */}
-        <div className="lg:col-span-7 tn-card overflow-hidden">
-          <div className="p-4 border-b border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-[var(--accent)] shrink-0" />
-                <h2 className="text-sm font-semibold truncate">{selectedVideo.title}</h2>
-              </div>
-              <div className="text-[11px] font-mono text-[var(--muted)] mt-0.5">
-                Format: {format} · Timestamps: {includeTimestamps ? 'ON' : 'OFF'}
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                icon={copied ? <Check className="w-3.5 h-3.5 text-[var(--success)]" /> : <Copy className="w-3.5 h-3.5" />}
-                onClick={handleCopyTranscript}
-                disabled={selectedVideo.cues.length === 0}
-              >
-                {copied ? 'Copied' : 'Copy'}
-              </Button>
-              <Button
-                size="sm"
-                icon={<Download className="w-3.5 h-3.5" />}
-                disabled={selectedVideo.cues.length === 0}
-                onClick={() =>
-                  onToast('Transcript exported', `${selectedVideo.title}.${format.toLowerCase()}`)
-                }
-              >
-                Export
-              </Button>
-            </div>
+            <Toggle label="Include timestamps (TXT and MD)" checked={timestamps} onChange={setTimestamps} />
+            <Toggle label="Also make one combined Markdown file" checked={combine} onChange={setCombine} />
           </div>
 
-          {selectedVideo.cues.length === 0 ? (
-            <div className="p-8">
-              <EmptyState
-                icon={<CaptionsOff className="w-6 h-6 text-[var(--warning)]" />}
-                title={
-                  selectedVideo.status === 'no captions'
-                    ? 'Captions disabled by creator'
-                    : `Transcript unavailable (${selectedVideo.status})`
-                }
-                description={
-                  selectedVideo.status === 'age restricted'
-                    ? 'This video requires authentication. Upload cookies.txt in Settings → Cookies to fetch captions.'
-                    : 'No manual or auto-generated subtitle tracks were returned for this video.'
-                }
-              />
-            </div>
-          ) : (
-            <div className="p-4 space-y-3">
-              <div className="relative">
-                <Search className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search inside transcript..."
-                  className="tn-input w-full pl-9 pr-3 py-1.5 text-xs sm:text-sm"
-                />
+          <div className="pt-1 border-t border-[var(--border)]">
+            <button
+              type="button"
+              onClick={() => setAdvancedOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--text)] cursor-pointer mt-3"
+            >
+              {advancedOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              Advanced (delay and retries)
+            </button>
+            {advancedOpen && (
+              <div className="grid grid-cols-2 gap-3 mt-3">
+                <div>
+                  <label className="text-[11px] text-[var(--muted)] block mb-1">Delay between videos (ms)</label>
+                  <input
+                    type="number"
+                    min={250}
+                    value={delayMs}
+                    onChange={(e) => setDelayMs(e.target.value)}
+                    className="tn-input w-full px-2.5 py-1.5 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-[var(--muted)] block mb-1">Retries per video</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5}
+                    value={retries}
+                    onChange={(e) => setRetries(e.target.value)}
+                    className="tn-input w-full px-2.5 py-1.5 text-xs font-mono"
+                  />
+                </div>
+                <p className="col-span-2 text-[11px] text-[var(--muted)]">
+                  The server keeps the delay between 250 ms and 10 s and the retries between 0 and 5. If
+                  YouTube starts refusing requests the job stops asking and skips the rest.
+                </p>
               </div>
+            )}
+          </div>
 
-              <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
-                {filteredCues.map((cue, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-start gap-3 p-2.5 rounded-lg bg-[var(--bg)] border border-[var(--border)] hover:border-[var(--accent)]/40 transition-colors"
-                  >
-                    {includeTimestamps && (
-                      <span className="text-xs font-mono text-[var(--accent)] shrink-0 pt-0.5 select-none">
-                        [{cue.time}]
-                      </span>
-                    )}
-                    <p className="text-xs sm:text-sm text-[var(--text)] leading-relaxed">
-                      {cue.text}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          <p className="text-[11px] text-[var(--muted)] border-t border-[var(--border)] pt-3">
+            The job appears in the Queue. When it finishes, its files hold one transcript per video, the
+            combined file, and <span className="font-mono">index.csv</span> with what happened to each
+            video.
+          </p>
         </div>
       </div>
     </div>

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mapJob, applyJobEvent, upsertJob, isTerminal, formatCreatedAt, MAX_LOG_LINES } from '../node_modules/.cache/nextube-checks/lib/jobs.js';
 import { formatBytes, timeLeft } from '../node_modules/.cache/nextube-checks/lib/format.js';
 import { buildDownloadOptions, speedLimitFromLabel } from '../node_modules/.cache/nextube-checks/lib/downloadOptions.js';
+import { buildTranscriptPayload, isLanguageCode } from '../node_modules/.cache/nextube-checks/lib/transcriptOptions.js';
 import { inspect, jobAction, getCookiesStatus, uploadCookies, deleteCookies, MAX_COOKIES_BYTES, watchJob, listJobFiles, deleteJob, serverUrl, ApiError, API_BASE } from '../node_modules/.cache/nextube-checks/lib/api.js';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
@@ -187,6 +188,31 @@ assert.equal(timeLeft('nope', NOW), '');
   } finally {
     globalThis.fetch = realFetch;
   }
+}
+
+// transcript payload
+{
+  const payload = buildTranscriptPayload({
+    source: { url: 'https://www.youtube.com/playlist?list=PL1', title: 'Course', thumbnail: '' },
+    videos: [{ id: 'AAAAAAAAAAA', title: 'One' }, { id: 'BBBBBBBBBBB', title: 'Two' }],
+    formats: ['MD', 'SRT'],
+    languages: ['en', 'pt-BR', 'en; rm -rf', '--exec'],
+    anyLanguage: false,
+    timestamps: true,
+    combine: false,
+    delayMs: '500',
+    retries: 'lots',
+  });
+  assert.equal(payload.type, 'transcript');
+  assert.deepEqual(payload.videoIds, ['AAAAAAAAAAA', 'BBBBBBBBBBB']);
+  assert.deepEqual(payload.videoTitles, ['One', 'Two']);
+  assert.deepEqual(payload.transcript.formats, ['md', 'srt']);
+  assert.deepEqual(payload.transcript.languages, ['en', 'pt-BR'], 'bad codes never leave the browser');
+  assert.equal(payload.transcript.delayMillis, 500);
+  assert.equal('retries' in payload.transcript, false, 'a non-number is left to the default');
+  assert.equal(payload.thumbnail, undefined);
+  assert.equal(payload.transcript.combine, false);
+  assert.ok(isLanguageCode('zh-Hans-CN') && !isLanguageCode('e') && !isLanguageCode('en-') && !isLanguageCode('en-US-x-y-z'));
 }
 
 console.log('ALL CHECKS PASSED');

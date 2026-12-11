@@ -45,7 +45,7 @@ What is still missing or worth knowing:
 - **Used by jobs:** when a run starts, the session's cookies (if any) are copied to `<job folder>/cookies.txt` and passed to yt-dlp with `--cookies`; the copy is deleted when the run ends, success or not, because yt-dlp rewrites the file it is given. The job log says "Using your uploaded cookies". A job that is already running does not pick up a new upload; retry or resume it. Inspect (the link preview) does not use cookies yet.
 - **Not verified against the real service:** the Java and the validator are tested, but nobody has yet downloaded an age-restricted video with a real cookie file. See the check in `DEPLOYMENT.md`. Also note that YouTube may sign out or flag an account whose cookies are used from a data-centre address; this is why the UI recommends a secondary account.
 
-## Transcripts (logic and runner built; not yet a job type or reachable from the API)
+## Transcripts (built end to end; not yet tried against real YouTube)
 
 Package `dev.nextube.transcripts`, no Spring and no processes, so it is fully unit tested:
 
@@ -61,7 +61,10 @@ Package `dev.nextube.transcripts`, no Spring and no processes, so it is fully un
 - Safety: video ids must be 11 characters of `[A-Za-z0-9_-]`, caption keys must not look like options (so a key like `--exec` is never passed on), and yt-dlp receives the URL after `--`.
 - `disabled` is never produced: yt-dlp does not say whether the owner turned captions off, so such a video shows as `no_transcript`.
 
-**Still to build:** a `transcript` job type in `JobManager` (the job holds the video list and `TranscriptOptions`; the manager calls `TranscriptRunner` the way it calls `DownloadRunner`, with the session's cookies copy and the same retry, pause and cancel behaviour), `POST /api/jobs` accepting the transcript options and a list of video ids, per-job limits (videos per job), and connecting the Transcripts screen. The parser and runner have only been tested with scripted yt-dlp output and hand-written samples; run a real job against a few videos (including one with automatic captions only) before trusting them.
+- **As a job:** `POST /api/jobs` with `"type": "transcript"`, `url` (the playlist, channel or video link, used for the title), `videoIds` (1 to 500 ids, repeats dropped, each 11 characters of `[A-Za-z0-9_-]`; also limited by `nextube.download.max-items` when that is set), optional `videoTitles` in the same order, and optional `transcript` settings `{formats, languages, anyLanguage, timestamps, combine, delayMillis, retries}`. It uses the same queue, limits, cookies copy, pause, resume, cancel, retry, live events, files, ZIP and clean-up as a download. `DownloadJob` and `NewJob` carry an optional transcript spec; `JobsConfig` runs `TranscriptRunner` when it is set. The job's `formatLabel` reads like `Transcript · MD/SRT`.
+- **When it ends:** at least one transcript made means the job completes (the `index.csv` lists the rest); none made means it fails. A block fails it with the rate-limit advice. Any other outcome fails with "No transcripts could be made: 2 no transcript, 1 unavailable." and advice that points at `index.csv`.
+- **Not done:** the proxy setting and a transcript viewer in the browser (read the files from the Queue instead); resume continues from the start of the job but finished videos are `cached`.
+- **Not tried with real YouTube.** The parser, language choice and runner have only met scripted yt-dlp output and hand-written samples. Run a real job (check 7 in `DEPLOYMENT.md`) before trusting rolling-caption handling.
 
 ## Built so far (Java)
 
@@ -98,13 +101,14 @@ The client code is in `src/lib/`: `api.ts` (calls and the SSE stream), `jobs.ts`
 | Frontend piece | Endpoint | State |
 |---|---|---|
 | Download screen preview and video table | `POST /api/inspect` | Connected. Looks the link up 500 ms after typing stops; shows the server's error message when it fails |
+| Transcripts: "Add to queue" | `POST /api/inspect`, `POST /api/jobs` with `type: transcript` | Connected. Choose videos, languages (priority order), formats, timestamps, combined file, delay and retries |
 | "Add to queue" | `POST /api/jobs` | Connected. Sends only the videos ticked in the table, the range, the since date and the options |
 | Queue screen | `GET /api/jobs`, `POST /api/jobs/{id}/pause\|resume\|cancel\|retry`, `GET /api/jobs/{id}/events` | Connected. Loads on start-up and when the Queue or Dashboard opens; follows every unfinished job live and closes the stream when the job ends. Delete removes a finished job and its files (`DELETE /api/jobs/{id}`); "Clear" only hides one in the browser |
 | Settings and Dashboard service panels | `GET /api/system/status` | Connected through `useSystemStatus()`; shows yt-dlp, ffmpeg and Deno, or "unreachable" |
 
 Settings cookies: connected (`getCookiesStatus`, `uploadCookies`, `deleteCookies`).
 
-Known gaps: the server has no separate "embed cover art" option, so the Download screen's cover toggle and the tags toggle both switch on `embedTags`; Transcripts, Code extractor and Convert screens still use mock data (the transcript server logic is only partly built, see above).
+Known gaps: the server has no separate "embed cover art" option, so the Download screen's cover toggle and the tags toggle both switch on `embedTags`; Transcripts, Code extractor and Convert screens still use mock data (the Transcripts screen is the exception: see below).
 
 ## Not built yet
 

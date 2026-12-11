@@ -203,7 +203,7 @@ export default function App() {
           <TranscriptsScreen
             url={globalUrl}
             onUrlChange={setGlobalUrl}
-            onToast={(t, d) => pushToast(t, d)}
+            onAddToQueue={handleAddToQueue}
           />
         );
       case 'code-extractor':

@@ -50,7 +50,7 @@ In production the static frontend is on Vercel and forwards `/api` to the backen
 | `process`, `ytdlp`, `download` | Process runner, yt-dlp calls, the download runner with progress and retry passes |
 | `jobs` | `JobManager` (the only holder of job state), failure advice, `Janitor`, per-session and per-address limits |
 | `storage` | Per-job folders, safe path resolution, HMAC-signed links, ZIP, disk quotas |
-| Transcript and code modules | Not built. They will be new job types in the same manager |
+| `transcripts` | Subtitle parser, language chooser, renderers, runner; a transcript is a job type in the same manager. The code extractor will be another |
 
 ## 5. Technology choices
 
@@ -85,7 +85,7 @@ The port is done one tool at a time, behind small interfaces, with the Python im
 5. On finish the job is completed or failed; a failure carries a reason code and a suggested fix. Files are listed by `GET /api/jobs/{id}/files` with signed links and a ZIP link.
 6. The `Janitor` deletes the job and its files 24 hours after it finished.
 
-**States:** queued, running, paused, completed, failed, cancelled. **Pause** stops the process but keeps partial files; **resume** and **retry** continue with yt-dlp's resume and the job's own archive file, so finished videos are skipped. **Job types** today: download. Planned: transcript, code_extract, convert, github_fetch.
+**States:** queued, running, paused, completed, failed, cancelled. **Pause** stops the process but keeps partial files; **resume** and **retry** continue with yt-dlp's resume and the job's own archive file, so finished videos are skipped. **Job types** today: download and transcript (`type` in `POST /api/jobs`). Planned: code_extract, convert, github_fetch.
 
 ## 8. Interfaces
 

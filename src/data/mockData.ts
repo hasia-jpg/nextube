@@ -2,7 +2,6 @@ import {
   CodeExtractionItem,
   DetectedUrlType,
   PlaylistVideoItem,
-  TranscriptVideoResult,
 } from '../types/nextube';
 
 export const THUMBNAILS = {
@@ -115,106 +114,6 @@ export const SAMPLE_PLAYLIST_VIDEOS: PlaylistVideoItem[] = [
     thumbnail: THUMBNAILS.code1,
   },
 ];
-
-export const MOCK_TRANSCRIPT_RESULTS: TranscriptVideoResult[] = [
-  {
-    id: 'tr-1',
-    title: '01. Java Full Course Setup & JDK 21',
-    duration: '14:22',
-    language: 'en',
-    status: 'ok',
-    wordCount: 2140,
-    cues: [
-      {
-        time: '00:00',
-        seconds: 0,
-        text: 'Welcome back everyone. Today we are installing JDK 21 LTS and configuring IntelliJ IDEA for fast iteration.',
-      },
-      {
-        time: '00:24',
-        seconds: 24,
-        text: 'First, verify your existing Java runtime in the terminal by running java --version.',
-      },
-      {
-        time: '01:08',
-        seconds: 68,
-        text: 'Notice how JDK 21 introduces unnamed classes and instance main methods for quicker prototyping.',
-      },
-      {
-        time: '02:15',
-        seconds: 135,
-        text: 'Let us create our first package com.nextube.demo and compile it with javac.',
-      },
-      {
-        time: '03:42',
-        seconds: 222,
-        text: 'If you hit a PATH mismatch on macOS or Linux, export JAVA_HOME inside your .zshrc profile.',
-      },
-      {
-        time: '05:10',
-        seconds: 310,
-        text: 'Next we will inspect bytecode with javap -c Main.class so you understand what the JVM actually executes.',
-      },
-    ],
-  },
-  {
-    id: 'tr-2',
-    title: '02. Variables, Primitives & Memory Layout',
-    duration: '18:05',
-    language: 'en-US',
-    status: 'cached',
-    wordCount: 2890,
-    cues: [
-      {
-        time: '00:00',
-        seconds: 0,
-        text: 'Primitives live directly on the stack frame, whereas object references point to allocations on the heap.',
-      },
-      {
-        time: '01:12',
-        seconds: 72,
-        text: 'An int is 32-bit signed, a long is 64-bit signed, and always append L to long literals.',
-      },
-    ],
-  },
-  {
-    id: 'tr-3',
-    title: '05. Multithreading & Virtual Threads',
-    duration: '24:51',
-    language: '—',
-    status: 'no captions',
-    wordCount: 0,
-    cues: [],
-  },
-  {
-    id: 'tr-4',
-    title: '06. Rate Limited Lecture Mirror',
-    duration: '19:40',
-    language: 'en',
-    status: 'blocked',
-    wordCount: 0,
-    cues: [],
-  },
-  {
-    id: 'tr-5',
-    title: '07. Security Exploitation Lab (Age Gate)',
-    duration: '28:11',
-    language: 'en',
-    status: 'age restricted',
-    wordCount: 0,
-    cues: [],
-  },
-  {
-    id: 'tr-6',
-    title: '08. Deleted / Private Stream',
-    duration: '00:00',
-    language: '—',
-    status: 'error',
-    wordCount: 0,
-    cues: [],
-  },
-];
-
 export const MOCK_CODE_ITEMS: CodeExtractionItem[] = [
   {
     id: 'code-1',
