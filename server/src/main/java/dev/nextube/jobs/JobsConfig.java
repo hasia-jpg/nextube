@@ -5,10 +5,14 @@ import dev.nextube.download.DownloadRunner;
 import dev.nextube.process.StreamingProcess;
 import dev.nextube.storage.CookieStore;
 import dev.nextube.storage.JobStorage;
+import dev.nextube.transcripts.Sleeper;
+import dev.nextube.transcripts.TranscriptRunner;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.json.JsonParser;
+import org.springframework.boot.json.JsonParserFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -26,7 +30,10 @@ public class JobsConfig {
             @Value("${nextube.jobs.max-log-lines:500}") int maxLogLines,
             @Value("${nextube.jobs.max-active-per-owner:3}") int maxActivePerOwner,
             @Value("${nextube.jobs.max-active-total:100}") int maxActiveTotal) {
-        DownloadRunner runner = new DownloadRunner(ytDlpPath, new StreamingProcess(), downloadLimits);
+        StreamingProcess process = new StreamingProcess();
+        DownloadRunner runner = new DownloadRunner(ytDlpPath, process, downloadLimits);
+        JsonParser json = JsonParserFactory.getJsonParser();
+        TranscriptRunner transcripts = new TranscriptRunner(ytDlpPath, process, json::parseMap, Sleeper.REAL);
         return new JobManager((job, attempt, ctx) -> {
                     Path jobDir = storage.jobDir(JobStorage.keyOf(job.owner()), job.jobId());
                     // yt-dlp rewrites the cookie file it is given, so the job gets its own copy, and the
@@ -37,7 +44,12 @@ public class JobsConfig {
                         if (useCookies) {
                             ctx.log("[nextube] Using your uploaded cookies for this download.");
                         }
-                        runner.run(job, ctx, jobDir, useCookies ? copy : null, null);
+                        Path cookieFile = useCookies ? copy : null;
+                        if (job.transcript() != null) {
+                            transcripts.run(job.transcript(), ctx, jobDir, cookieFile, null).requireTranscripts();
+                        } else {
+                            runner.run(job, ctx, jobDir, cookieFile, null);
+                        }
                     } finally {
                         try {
                             Files.deleteIfExists(copy);

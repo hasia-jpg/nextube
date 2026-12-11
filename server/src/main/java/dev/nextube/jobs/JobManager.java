@@ -7,6 +7,7 @@ import dev.nextube.core.NextubeException;
 import dev.nextube.core.ReasonCode;
 import dev.nextube.download.DownloadContext;
 import dev.nextube.download.DownloadJob;
+import dev.nextube.transcripts.TranscriptRunner;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -52,7 +53,13 @@ public final class JobManager implements AutoCloseable {
 
     /** What it takes to create a job. */
     public record NewJob(String sourceUrl, String title, String sourceType, DownloadOptions options,
-                         String formatLabel, String thumbnail) {
+                         String formatLabel, String thumbnail, TranscriptRunner.TranscriptJob transcript) {
+
+        /** A download job. */
+        public NewJob(String sourceUrl, String title, String sourceType, DownloadOptions options,
+                      String formatLabel, String thumbnail) {
+            this(sourceUrl, title, sourceType, options, formatLabel, thumbnail, null);
+        }
     }
 
     /**
@@ -433,7 +440,8 @@ public final class JobManager implements AutoCloseable {
                 // With no title given the job's title is just its link; let the runner name the folder
                 // after the video, playlist or channel instead.
                 String runTitle = job.spec.title().equals(job.spec.sourceUrl()) ? null : job.spec.title();
-                work = new DownloadJob(job.spec.sourceUrl(), runTitle, job.spec.options(), job.owner, job.id);
+                work = new DownloadJob(job.spec.sourceUrl(), runTitle, job.spec.options(), job.owner, job.id,
+                        job.spec.transcript());
             }
             try {
                 runner.run(work, attempt, new Context(job));

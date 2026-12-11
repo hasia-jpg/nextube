@@ -13,6 +13,10 @@ public record FailureAdvice(String reason, String fix) {
     }
 
     private static final List<Rule> RULES = List.of(
+            new Rule(List.of("no transcripts could be made"),
+                    "None of the videos had a transcript we could fetch.",
+                    "Open index.csv in the job's files to see why each video failed. Try adding more "
+                            + "languages or turning on any language."),
             new Rule(List.of("confirm your age", "age-restricted", "age restricted"),
                     "This video is age restricted.",
                     "Upload a cookies.txt from a signed-in account in Settings, then retry."),

@@ -71,6 +71,26 @@ class JobManagerTest {
     }
 
     @Test
+    void aTranscriptSpecReachesTheRunnerAndADownloadJobHasNone() throws Exception {
+        List<dev.nextube.transcripts.TranscriptRunner.TranscriptJob> seen =
+                Collections.synchronizedList(new ArrayList<>());
+        try (JobManager m = manager((work, attempt, ctx) -> seen.add(work.transcript()), 2, 100)) {
+            dev.nextube.transcripts.TranscriptRunner.TranscriptJob spec =
+                    new dev.nextube.transcripts.TranscriptRunner.TranscriptJob("Course",
+                            List.of(new dev.nextube.transcripts.TranscriptRunner.Video("dQw4w9WgXcQ", "Song")),
+                            dev.nextube.transcripts.TranscriptOptions.defaults());
+            String withSpec = m.create(OWNER, new JobManager.NewJob(URL, "t", "Video", DownloadOptions.defaults(),
+                    "Transcript · MD", "", spec)).id();
+            String plain = m.create(OWNER, job("plain")).id();
+            waitForState(m, withSpec, "completed");
+            waitForState(m, plain, "completed");
+        }
+        assertEquals(2, seen.size());
+        assertTrue(seen.stream().anyMatch(s -> s != null && s.heading().equals("Course")));
+        assertTrue(seen.stream().anyMatch(s -> s == null));
+    }
+
+    @Test
     void completesAndPublishesEvents() throws Exception {
         CountDownLatch go = new CountDownLatch(1);
         try (JobManager m = manager((j, attempt, ctx) -> {

@@ -29,6 +29,18 @@ class FailureAdviceTest {
     }
 
     @Test
+    void transcriptJobMessagesGetTheirOwnAdvice() {
+        // a summary that happens to mention "age restricted" must still get the transcript advice
+        FailureAdvice none = FailureAdvice.classify("No transcripts could be made: 2 age restricted, 1 no transcript.");
+        assertTrue(none.reason().contains("transcript"), none.reason());
+        assertTrue(none.fix().contains("index.csv"));
+        // the block message the transcript runner throws is recognised as rate limiting
+        FailureAdvice blocked = FailureAdvice.classify(
+                "YouTube refused the requests (HTTP Error 429: Too Many Requests). ERROR: x");
+        assertTrue(blocked.reason().toLowerCase().contains("limiting requests"), blocked.reason());
+    }
+
+    @Test
     void unknownAndEmptyMessagesGetTheDefault() {
         assertTrue(FailureAdvice.classify("something odd").reason().contains("unexpectedly"));
         assertTrue(FailureAdvice.classify("").reason().contains("unexpectedly"));

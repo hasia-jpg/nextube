@@ -11,6 +11,8 @@ import dev.nextube.core.YoutubeUrl;
 import dev.nextube.core.YoutubeUrls;
 import dev.nextube.storage.JobStorage;
 import dev.nextube.storage.StorageQuota;
+import dev.nextube.transcripts.TranscriptOptions;
+import dev.nextube.transcripts.TranscriptRunner;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -68,8 +70,19 @@ public class JobsController {
                                    @NotBlank @Size(max = 500) String url,
                                    @Size(max = 200) String title,
                                    @Size(max = 500) String thumbnail,
-                                   @Valid DownloadOptions options) {
+                                   @Valid DownloadOptions options,
+                                   @Size(max = 500) List<@Size(max = 40) String> videoIds,
+                                   @Size(max = 500) List<@Size(max = 200) String> videoTitles,
+                                   @Valid TranscriptSettings transcript) {
     }
+
+    /** The settings of a transcript job; anything left out takes the default (see {@link TranscriptOptions}). */
+    public record TranscriptSettings(List<String> formats, List<String> languages, Boolean anyLanguage,
+                                     Boolean timestamps, Boolean combine, Integer delayMillis, Integer retries) {
+    }
+
+    /** No transcript job may ask for more videos than this, whatever the download limit says. */
+    static final int MAX_TRANSCRIPT_VIDEOS = 500;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -78,11 +91,15 @@ public class JobsController {
         String owner = SessionId.require(session, null);
         limits.checkCreate(http);
         quota.checkRoom(JobStorage.keyOf(owner));
-        if (request.type() != null && !request.type().equals("download")) {
-            throw new NextubeException(ReasonCode.INVALID_OPTIONS, "type must be \"download\"");
+        boolean isTranscript = "transcript".equals(request.type());
+        if (request.type() != null && !isTranscript && !request.type().equals("download")) {
+            throw new NextubeException(ReasonCode.INVALID_OPTIONS, "type must be \"download\" or \"transcript\"");
         }
         YoutubeUrl source = YoutubeUrls.classify(request.url())
                 .orElseThrow(() -> new NextubeException(ReasonCode.INVALID_URL));
+        if (isTranscript) {
+            return createTranscript(owner, request, source);
+        }
         DownloadOptions options = request.options() != null ? request.options() : DownloadOptions.defaults();
         int maxItems = downloadLimits.maxItems();
         if (maxItems > 0 && options.selectedIds() != null && options.selectedIds().size() > maxItems) {
@@ -96,6 +113,63 @@ public class JobsController {
                 : (source.kind() == YoutubeUrl.Kind.VIDEO ? Formatting.thumbnailFor(source.id()) : "");
         return manager.create(owner, new JobManager.NewJob(source.url(), title, sourceType(source.kind()), options,
                 options.formatLabel(), thumbnail));
+    }
+
+    private JobView createTranscript(String owner, CreateJobRequest request, YoutubeUrl source) {
+        List<String> ids = distinctIds(request.videoIds());
+        int cap = downloadLimits.maxItems() > 0
+                ? Math.min(downloadLimits.maxItems(), MAX_TRANSCRIPT_VIDEOS) : MAX_TRANSCRIPT_VIDEOS;
+        if (ids.size() > cap) {
+            throw new NextubeException(ReasonCode.LIMIT_REACHED, "You can get transcripts for at most " + cap
+                    + " videos at a time. Untick some and try again.");
+        }
+        TranscriptSettings t = request.transcript();
+        TranscriptOptions options = t == null
+                ? TranscriptOptions.defaults()
+                : TranscriptOptions.of(t.formats(), t.languages(), t.anyLanguage(), t.timestamps(), t.combine(),
+                        t.delayMillis(), t.retries());
+
+        // titles go with ids by position in the list the browser sent (before repeats were dropped)
+        List<String> titles = request.videoTitles() == null ? List.of() : request.videoTitles();
+        java.util.Map<String, String> titleById = new java.util.HashMap<>();
+        for (int i = 0; i < request.videoIds().size(); i++) {
+            String given = i < titles.size() ? titles.get(i) : null;
+            if (given != null && !given.isBlank()) {
+                titleById.putIfAbsent(request.videoIds().get(i), given.strip());
+            }
+        }
+        List<TranscriptRunner.Video> videos = new java.util.ArrayList<>();
+        for (String id : ids) {
+            videos.add(new TranscriptRunner.Video(id, titleById.get(id)));
+        }
+        String title = request.title() != null && !request.title().isBlank()
+                ? request.title().strip() : source.url();
+        TranscriptRunner.TranscriptJob work = new TranscriptRunner.TranscriptJob(
+                request.title() != null && !request.title().isBlank() ? request.title().strip() : null,
+                videos, options);
+        String label = "Transcript · " + options.formats().stream()
+                .sorted(java.util.Comparator.comparing(Enum::ordinal))
+                .map(f -> f.extension().toUpperCase(java.util.Locale.ROOT))
+                .collect(java.util.stream.Collectors.joining("/"));
+        String thumbnail = request.thumbnail() != null && !request.thumbnail().isBlank()
+                ? request.thumbnail() : Formatting.thumbnailFor(ids.get(0));
+        return manager.create(owner, new JobManager.NewJob(source.url(), title, sourceType(source.kind()),
+                DownloadOptions.defaults(), label, thumbnail, work));
+    }
+
+    /** At least one id, every id a plausible video id, repeats dropped (the first one wins). */
+    static List<String> distinctIds(List<String> given) {
+        if (given == null || given.isEmpty()) {
+            throw new NextubeException(ReasonCode.INVALID_OPTIONS, "videoIds must list at least one video");
+        }
+        java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
+        for (String id : given) {
+            if (id == null || !id.matches("[A-Za-z0-9_-]{11}")) {
+                throw new NextubeException(ReasonCode.INVALID_OPTIONS, "videoIds must be YouTube video ids");
+            }
+            seen.add(id);
+        }
+        return List.copyOf(seen);
     }
 
     @GetMapping

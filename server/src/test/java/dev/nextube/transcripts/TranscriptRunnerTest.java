@@ -370,6 +370,30 @@ class TranscriptRunnerTest {
     }
 
     @Test
+    void aJobThatMadeNothingFailsWithAnExplanation() throws IOException {
+        FakeYtDlp fake = new FakeYtDlp();
+        fake.info(A, "Silent", "en", List.of(), List.of());
+        fake.script(fake.info, B, Reply.fail("ERROR: [youtube] BBBBBBBBBBB: Private video"));
+        TranscriptRunner.Summary s = runner(fake).run(job(options("md", true, 0), A, B), new Ctx(), newJobDir(), null, null);
+        DownloadFailedException e = assertThrows(DownloadFailedException.class, s::requireTranscripts);
+        assertEquals("No transcripts could be made: 1 no transcript, 1 unavailable.", e.getMessage());
+
+        FakeYtDlp ok = new FakeYtDlp();
+        ok.info(C, "Fine", "en", List.of("en"), List.of());
+        ok.script(ok.subs, C, Reply.subs(VTT));
+        runner(ok).run(job(options("md", false, 0), C), new Ctx(), newJobDir(), null, null).requireTranscripts();
+    }
+
+    @Test
+    void theBlockMessageNamesTheRateLimitSoTheAdviceFitsIt() throws IOException {
+        FakeYtDlp fake = new FakeYtDlp();
+        fake.script(fake.info, A, Reply.fail("ERROR: unable to download webpage: HTTP Error 429: Too Many Requests"));
+        DownloadFailedException e = assertThrows(DownloadFailedException.class,
+                () -> runner(fake).run(job(options("md", false, 0), A), new Ctx(), newJobDir(), null, null));
+        assertTrue(e.getMessage().contains("HTTP Error 429"), e.getMessage());
+    }
+
+    @Test
     void optionsAreClampedAndValidated() {
         TranscriptOptions o = TranscriptOptions.of(List.of("MD", "srt", "md"), List.of("en", "en", "pt-BR"), true,
                 false, false, 5, 99);

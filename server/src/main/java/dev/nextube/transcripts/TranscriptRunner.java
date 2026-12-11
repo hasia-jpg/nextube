@@ -60,6 +60,26 @@ public final class TranscriptRunner {
 
     /** What happened across the whole job. */
     public record Summary(List<TranscriptIndex.Entry> entries, int transcripts, boolean blocked) {
+
+        /**
+         * A job that produced no transcript at all is a failure, not a success with an empty folder. The
+         * message says what happened to the videos, in words a person can act on.
+         *
+         * @throws DownloadFailedException when {@code transcripts} is 0
+         */
+        public void requireTranscripts() {
+            if (transcripts > 0) {
+                return;
+            }
+            Map<TranscriptStatus, Integer> counts = new java.util.EnumMap<>(TranscriptStatus.class);
+            for (TranscriptIndex.Entry entry : entries) {
+                counts.merge(entry.status(), 1, Integer::sum);
+            }
+            List<String> parts = new ArrayList<>();
+            counts.forEach((status, n) -> parts.add(n + " " + status.code().replace('_', ' ')));
+            throw new DownloadFailedException(ReasonCode.ERROR, "No transcripts could be made"
+                    + (parts.isEmpty() ? "." : ": " + String.join(", ", parts) + "."));
+        }
     }
 
     private final String ytDlpPath;
@@ -98,6 +118,7 @@ public final class TranscriptRunner {
         List<TranscriptIndex.Entry> entries = new ArrayList<>();
         List<Transcript> made = new ArrayList<>();
         boolean blocked = false;
+        String blockedDetail = null;
         boolean needPause = false;
 
         for (int i = 0; i < videos.size(); i++) {
@@ -129,6 +150,7 @@ public final class TranscriptRunner {
                         + (outcome.detail == null ? "" : " (" + outcome.detail + ")"));
                 if (outcome.status == TranscriptStatus.BLOCKED) {
                     blocked = true;
+                    blockedDetail = outcome.detail;
                     ctx.log("[transcripts] YouTube is blocking requests; stopping here. Try again in a few minutes.");
                 }
                 continue;
@@ -163,7 +185,10 @@ public final class TranscriptRunner {
         ctx.progress(99.9, "", "");
 
         if (blocked && made.isEmpty()) {
-            throw new DownloadFailedException(ReasonCode.BLOCKED, ReasonCode.BLOCKED.message());
+            // the wording is what the job's failure advice recognises ("HTTP Error 429")
+            throw new DownloadFailedException(ReasonCode.BLOCKED,
+                    "YouTube refused the requests (HTTP Error 429: Too Many Requests)."
+                            + (blockedDetail == null ? "" : " " + blockedDetail));
         }
         return new Summary(entries, made.size(), blocked);
     }
