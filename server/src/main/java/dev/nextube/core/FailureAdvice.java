@@ -13,6 +13,10 @@ public record FailureAdvice(String reason, String fix) {
     }
 
     private static final List<Rule> RULES = List.of(
+            new Rule(List.of("nothing could be saved"),
+                    "No code, description or GitHub link could be saved for these videos.",
+                    "Open index.csv in the job's files to see why each video failed. Try another language "
+                            + "setting, or turn on comment search."),
             new Rule(List.of("no transcripts could be made"),
                     "None of the videos had a transcript we could fetch.",
                     "Open index.csv in the job's files to see why each video failed. Try adding more "

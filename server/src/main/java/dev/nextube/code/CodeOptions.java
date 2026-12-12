@@ -1,0 +1,47 @@
+package dev.nextube.code;
+
+import dev.nextube.core.NextubeException;
+import dev.nextube.core.ReasonCode;
+import dev.nextube.transcripts.TranscriptOptions;
+
+/**
+ * What a person asks of a code job. Delay and retries share the transcript job's limits, so no setting can
+ * be used to hammer YouTube.
+ *
+ * @param language       null to detect the language of each block
+ * @param searchComments also read the pinned and uploader comments (slower, and one more request per video)
+ * @param minCodeLines   a block needs at least this many lines of code to count (1 to 20)
+ */
+public record CodeOptions(CodeLanguage language, boolean wrapInClass, boolean searchComments, int minCodeLines,
+                          int delayMillis, int retries) {
+
+    public static final int MAX_MIN_LINES = 20;
+    public static final int MAX_VIDEOS = 200;
+
+    public static CodeOptions defaults() {
+        return new CodeOptions(null, true, true, 2, 350, 3);
+    }
+
+    /** Null means the default. {@code language} may be "auto". @throws NextubeException {@code invalid_options} */
+    public static CodeOptions of(String language, Boolean wrapInClass, Boolean searchComments, Integer minCodeLines,
+                                 Integer delayMillis, Integer retries) {
+        CodeOptions d = defaults();
+        CodeLanguage chosen = null;
+        if (language != null && !language.isBlank() && !language.strip().equalsIgnoreCase("auto")) {
+            chosen = CodeLanguage.parse(language).orElseThrow(() -> new NextubeException(
+                    ReasonCode.INVALID_OPTIONS, "language must be auto, java, python, javascript or c++"));
+        }
+        int delay = delayMillis == null ? d.delayMillis() : delayMillis;
+        int retry = retries == null ? d.retries() : retries;
+        int lines = minCodeLines == null ? d.minCodeLines() : minCodeLines;
+        return new CodeOptions(chosen, wrapInClass == null || wrapInClass,
+                searchComments == null || searchComments,
+                Math.max(1, Math.min(MAX_MIN_LINES, lines)),
+                Math.max(TranscriptOptions.MIN_DELAY_MILLIS, Math.min(TranscriptOptions.MAX_DELAY_MILLIS, delay)),
+                Math.max(0, Math.min(TranscriptOptions.MAX_RETRIES, retry)));
+    }
+
+    CodeExtractor.Options extractorOptions() {
+        return new CodeExtractor.Options(language, wrapInClass, searchComments, minCodeLines);
+    }
+}

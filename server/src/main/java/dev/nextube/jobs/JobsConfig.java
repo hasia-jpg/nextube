@@ -3,6 +3,7 @@ package dev.nextube.jobs;
 import dev.nextube.core.DownloadLimits;
 import dev.nextube.download.DownloadRunner;
 import dev.nextube.process.StreamingProcess;
+import dev.nextube.code.CodeRunner;
 import dev.nextube.storage.CookieStore;
 import dev.nextube.storage.JobStorage;
 import dev.nextube.transcripts.Sleeper;
@@ -34,6 +35,7 @@ public class JobsConfig {
         DownloadRunner runner = new DownloadRunner(ytDlpPath, process, downloadLimits);
         JsonParser json = JsonParserFactory.getJsonParser();
         TranscriptRunner transcripts = new TranscriptRunner(ytDlpPath, process, json::parseMap, Sleeper.REAL);
+        CodeRunner codeRunner = new CodeRunner(ytDlpPath, process, json::parseMap, Sleeper.REAL);
         return new JobManager((job, attempt, ctx) -> {
                     Path jobDir = storage.jobDir(JobStorage.keyOf(job.owner()), job.jobId());
                     // yt-dlp rewrites the cookie file it is given, so the job gets its own copy, and the
@@ -47,6 +49,8 @@ public class JobsConfig {
                         Path cookieFile = useCookies ? copy : null;
                         if (job.transcript() != null) {
                             transcripts.run(job.transcript(), ctx, jobDir, cookieFile, null).requireTranscripts();
+                        } else if (job.code() != null) {
+                            codeRunner.run(job.code(), ctx, jobDir, cookieFile, null).requireFiles();
                         } else {
                             runner.run(job, ctx, jobDir, cookieFile, null);
                         }

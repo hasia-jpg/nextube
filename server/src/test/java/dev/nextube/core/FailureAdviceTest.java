@@ -34,6 +34,9 @@ class FailureAdviceTest {
         FailureAdvice none = FailureAdvice.classify("No transcripts could be made: 2 age restricted, 1 no transcript.");
         assertTrue(none.reason().contains("transcript"), none.reason());
         assertTrue(none.fix().contains("index.csv"));
+        FailureAdvice saved = FailureAdvice.classify("Nothing could be saved: 2 nothing found, 1 age restricted.");
+        assertTrue(saved.reason().contains("No code"), saved.reason());
+        assertTrue(saved.fix().contains("index.csv"));
         // the block message the transcript runner throws is recognised as rate limiting
         FailureAdvice blocked = FailureAdvice.classify(
                 "YouTube refused the requests (HTTP Error 429: Too Many Requests). ERROR: x");

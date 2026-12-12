@@ -32,7 +32,7 @@ public final class TranscriptIndex {
      * that starts with {@code = + - @} (or a tab or return) gets a leading apostrophe so it is never run as a
      * formula (a video title is chosen by whoever uploaded the video).
      */
-    static String cell(String value) {
+    public static String cell(String value) {
         if (value == null || value.isEmpty()) {
             return "";
         }

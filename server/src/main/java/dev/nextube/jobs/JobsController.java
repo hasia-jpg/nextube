@@ -10,6 +10,8 @@ import dev.nextube.core.SessionId;
 import dev.nextube.core.YoutubeUrl;
 import dev.nextube.core.YoutubeUrls;
 import dev.nextube.storage.JobStorage;
+import dev.nextube.code.CodeOptions;
+import dev.nextube.code.CodeRunner;
 import dev.nextube.storage.StorageQuota;
 import dev.nextube.transcripts.TranscriptOptions;
 import dev.nextube.transcripts.TranscriptRunner;
@@ -73,7 +75,13 @@ public class JobsController {
                                    @Valid DownloadOptions options,
                                    @Size(max = 500) List<@Size(max = 40) String> videoIds,
                                    @Size(max = 500) List<@Size(max = 200) String> videoTitles,
-                                   @Valid TranscriptSettings transcript) {
+                                   @Valid TranscriptSettings transcript,
+                                   @Valid CodeSettings code) {
+    }
+
+    /** The settings of a code job; anything left out takes the default (see {@link CodeOptions}). */
+    public record CodeSettings(String language, Boolean wrapInClass, Boolean searchComments, Integer minCodeLines,
+                               Integer delayMillis, Integer retries) {
     }
 
     /** The settings of a transcript job; anything left out takes the default (see {@link TranscriptOptions}). */
@@ -92,13 +100,18 @@ public class JobsController {
         limits.checkCreate(http);
         quota.checkRoom(JobStorage.keyOf(owner));
         boolean isTranscript = "transcript".equals(request.type());
-        if (request.type() != null && !isTranscript && !request.type().equals("download")) {
-            throw new NextubeException(ReasonCode.INVALID_OPTIONS, "type must be \"download\" or \"transcript\"");
+        boolean isCode = "code".equals(request.type());
+        if (request.type() != null && !isTranscript && !isCode && !request.type().equals("download")) {
+            throw new NextubeException(ReasonCode.INVALID_OPTIONS,
+                    "type must be \"download\", \"transcript\" or \"code\"");
         }
         YoutubeUrl source = YoutubeUrls.classify(request.url())
                 .orElseThrow(() -> new NextubeException(ReasonCode.INVALID_URL));
         if (isTranscript) {
             return createTranscript(owner, request, source);
+        }
+        if (isCode) {
+            return createCode(owner, request, source);
         }
         DownloadOptions options = request.options() != null ? request.options() : DownloadOptions.defaults();
         int maxItems = downloadLimits.maxItems();
@@ -155,6 +168,41 @@ public class JobsController {
                 ? request.thumbnail() : Formatting.thumbnailFor(ids.get(0));
         return manager.create(owner, new JobManager.NewJob(source.url(), title, sourceType(source.kind()),
                 DownloadOptions.defaults(), label, thumbnail, work));
+    }
+
+    private JobView createCode(String owner, CreateJobRequest request, YoutubeUrl source) {
+        List<String> ids = distinctIds(request.videoIds());
+        int cap = downloadLimits.maxItems() > 0
+                ? Math.min(downloadLimits.maxItems(), CodeOptions.MAX_VIDEOS) : CodeOptions.MAX_VIDEOS;
+        if (ids.size() > cap) {
+            throw new NextubeException(ReasonCode.LIMIT_REACHED, "You can collect code from at most " + cap
+                    + " videos at a time. Untick some and try again.");
+        }
+        CodeSettings c = request.code();
+        CodeOptions options = c == null
+                ? CodeOptions.defaults()
+                : CodeOptions.of(c.language(), c.wrapInClass(), c.searchComments(), c.minCodeLines(), c.delayMillis(),
+                        c.retries());
+
+        List<String> titles = request.videoTitles() == null ? List.of() : request.videoTitles();
+        java.util.Map<String, String> titleById = new java.util.HashMap<>();
+        for (int i = 0; i < request.videoIds().size(); i++) {
+            String given = i < titles.size() ? titles.get(i) : null;
+            if (given != null && !given.isBlank()) {
+                titleById.putIfAbsent(request.videoIds().get(i), given.strip());
+            }
+        }
+        List<CodeRunner.Video> videos = new java.util.ArrayList<>();
+        for (String id : ids) {
+            videos.add(new CodeRunner.Video(id, titleById.get(id)));
+        }
+        String heading = request.title() != null && !request.title().isBlank() ? request.title().strip() : null;
+        String thumbnail = request.thumbnail() != null && !request.thumbnail().isBlank()
+                ? request.thumbnail() : Formatting.thumbnailFor(ids.get(0));
+        String label = "Code · " + (options.language() == null ? "auto" : options.language().label());
+        return manager.create(owner, new JobManager.NewJob(source.url(), heading != null ? heading : source.url(),
+                sourceType(source.kind()), DownloadOptions.defaults(), label, thumbnail, null,
+                new CodeRunner.CodeJob(heading, videos, options)));
     }
 
     /** At least one id, every id a plausible video id, repeats dropped (the first one wins). */

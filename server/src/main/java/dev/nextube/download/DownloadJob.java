@@ -1,5 +1,6 @@
 package dev.nextube.download;
 
+import dev.nextube.code.CodeRunner;
 import dev.nextube.core.DownloadOptions;
 import dev.nextube.transcripts.TranscriptRunner;
 
@@ -9,16 +10,22 @@ import dev.nextube.transcripts.TranscriptRunner;
  * @param options    what to download
  * @param owner      the anonymous session id the job belongs to (null in tests)
  * @param jobId      the job's id (null in tests); together with {@code owner} it locates the job's folder
- * @param transcript set for a transcript job (the videos and settings); null for a download job
+ * @param transcript set for a transcript job (the videos and settings); null otherwise
+ * @param code       set for a code job; null otherwise (at most one of transcript and code is set)
  */
 public record DownloadJob(String url, String title, DownloadOptions options, String owner, String jobId,
-                          TranscriptRunner.TranscriptJob transcript) {
+                          TranscriptRunner.TranscriptJob transcript, CodeRunner.CodeJob code) {
+
+    public DownloadJob(String url, String title, DownloadOptions options, String owner, String jobId,
+                       TranscriptRunner.TranscriptJob transcript) {
+        this(url, title, options, owner, jobId, transcript, null);
+    }
 
     public DownloadJob(String url, String title, DownloadOptions options, String owner, String jobId) {
-        this(url, title, options, owner, jobId, null);
+        this(url, title, options, owner, jobId, null, null);
     }
 
     public DownloadJob(String url, String title, DownloadOptions options) {
-        this(url, title, options, null, null, null);
+        this(url, title, options, null, null, null, null);
     }
 }
