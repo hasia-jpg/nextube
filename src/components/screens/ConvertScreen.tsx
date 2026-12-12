@@ -1,232 +1,287 @@
-import React, { useState } from 'react';
-import { ArrowRight, Play, RefreshCw } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CheckSquare, FileAudio, FolderOpen, RefreshCw, Square } from 'lucide-react';
+import { ApiError, listJobFiles } from '../../lib/api';
 import {
-  Button,
-  Chip,
-  DropZone,
-  ProgressBar,
-  SegmentedControl,
-  StatusBadge,
-} from '../ui/Primitives';
+  AUDIO_KBPS,
+  audioMegabytesPerMinute,
+  buildConvertPayload,
+  CONVERT_FORMATS,
+  isAudioFormat,
+  isMediaFile,
+  VIDEO_QUALITIES,
+} from '../../lib/convertOptions';
+import { formatBytes } from '../../lib/format';
+import { JobFileDto } from '../../lib/jobs';
+import { CreateJobPayload, QueueJob } from '../../types/nextube';
+import { Banner, Button, Chip, SkeletonCard } from '../ui/Primitives';
 
 interface ConvertScreenProps {
-  onToast: (title: string, description?: string) => void;
+  jobs: QueueJob[];
+  onAddToQueue: (payload: CreateJobPayload) => Promise<void>;
 }
 
-interface ConvertTask {
-  id: string;
-  sourceName: string;
-  targetFormat: string;
-  beforeSize: string;
-  afterSize: string;
-  progress: number;
-  status: 'running' | 'completed' | 'queued';
-}
+type FilesState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'ready'; files: JobFileDto[] }
+  | { status: 'error'; message: string };
 
-export const ConvertScreen: React.FC<ConvertScreenProps> = ({ onToast }) => {
-  const [selectedSource, setSelectedSource] = useState('03-oop-inheritance.mp4');
-  const [sourceSizeMb, setSourceSizeMb] = useState(342);
-  const [targetFormat, setTargetFormat] = useState<'MP3' | 'M4A' | 'MP4' | 'WebM'>('MP3');
-  const [bitrate, setBitrate] = useState<'128 kbps' | '192 kbps' | '320 kbps'>('192 kbps');
-  const [videoPreset, setVideoPreset] = useState<'High (CRF 18)' | 'Balanced (CRF 23)' | 'Compact (CRF 28)'>('Balanced (CRF 23)');
-  const [tasks, setTasks] = useState<ConvertTask[]>([
-    {
-      id: 'cv-1',
-      sourceName: 'lecture-09-bfs.mp4',
-      targetFormat: 'MP3 · 192 kbps',
-      beforeSize: '510 MB',
-      afterSize: '45.8 MB',
-      progress: 100,
-      status: 'completed',
-    },
-    {
-      id: 'cv-2',
-      sourceName: 'ts-generics.mp4',
-      targetFormat: 'WebM · VP9',
-      beforeSize: '116 MB',
-      afterSize: '74.2 MB',
-      progress: 64,
-      status: 'running',
-    },
-  ]);
+export const ConvertScreen: React.FC<ConvertScreenProps> = ({ jobs, onAddToQueue }) => {
+  // Only finished jobs have files that are complete and safe to read.
+  const finished = useMemo(() => jobs.filter((j) => j.state === 'completed'), [jobs]);
+  const [sourceId, setSourceId] = useState<string | null>(null);
+  const [filesState, setFilesState] = useState<FilesState>({ status: 'idle' });
+  const [selected, setSelected] = useState<string[]>([]);
+  const [format, setFormat] = useState('mp3');
+  const [audioKbps, setAudioKbps] = useState<number>(192);
+  const [videoQuality, setVideoQuality] = useState('balanced');
+  const [submitting, setSubmitting] = useState(false);
 
-  const isAudioTarget = targetFormat === 'MP3' || targetFormat === 'M4A';
-  const estimatedAfterMb = isAudioTarget
-    ? Math.max(4, Math.round(sourceSizeMb * (bitrate === '320 kbps' ? 0.14 : bitrate === '192 kbps' ? 0.09 : 0.06)))
-    : Math.round(sourceSizeMb * (videoPreset.includes('Compact') ? 0.52 : videoPreset.includes('Balanced') ? 0.72 : 0.94));
+  const source = finished.find((j) => j.id === sourceId) ?? null;
 
-  const savingsPct = Math.max(0, Math.round(((sourceSizeMb - estimatedAfterMb) / sourceSizeMb) * 100));
-
-  const handleStartConvert = () => {
-    const newTask: ConvertTask = {
-      id: `cv-${Date.now().toString().slice(-4)}`,
-      sourceName: selectedSource,
-      targetFormat: isAudioTarget ? `${targetFormat} · ${bitrate}` : `${targetFormat} · ${videoPreset.split(' ')[0]}`,
-      beforeSize: `${sourceSizeMb} MB`,
-      afterSize: `${estimatedAfterMb} MB`,
-      progress: 18,
-      status: 'running',
+  useEffect(() => {
+    if (!sourceId) {
+      setFilesState({ status: 'idle' });
+      return;
+    }
+    let cancelled = false;
+    setFilesState({ status: 'loading' });
+    setSelected([]);
+    listJobFiles(sourceId)
+      .then((dto) => {
+        if (cancelled) return;
+        const media = dto.files.filter((f) => isMediaFile(f.name));
+        setFilesState({ status: 'ready', files: media });
+        setSelected(media.map((f) => f.path));
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setFilesState({
+          status: 'error',
+          message: error instanceof ApiError || error instanceof Error ? error.message : 'Could not list the files.',
+        });
+      });
+    return () => {
+      cancelled = true;
     };
-    setTasks((prev) => [newTask, ...prev]);
-    onToast('Conversion started', `${selectedSource} → ${targetFormat}`);
+  }, [sourceId]);
+
+  const files = filesState.status === 'ready' ? filesState.files : [];
+  const audioTarget = isAudioFormat(format);
+  const canSubmit = source !== null && selected.length > 0 && !submitting;
+
+  const toggleFile = (path: string) =>
+    setSelected((prev) => (prev.includes(path) ? prev.filter((p) => p !== path) : [...prev, path]));
+  const allSelected = files.length > 0 && selected.length === files.length;
+
+  const handleSubmit = async () => {
+    if (!source || !canSubmit) return;
+    setSubmitting(true);
+    try {
+      await onAddToQueue(
+        buildConvertPayload({
+          sourceJob: { id: source.id, url: source.sourceUrl, title: source.title },
+          files: selected,
+          format,
+          audioKbps,
+          videoQuality,
+        }),
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Media Converter</h1>
-        <p className="text-xs sm:text-sm text-[var(--muted)] mt-0.5">
-          Convert media with FFmpeg on the server and preview before/after file sizes.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Convert</h1>
+          <p className="text-xs sm:text-sm text-[var(--muted)] mt-0.5">
+            Turn the files of a finished job into MP3, M4A, MP4 or WebM with FFmpeg on the server.
+          </p>
+        </div>
+        <Button size="lg" icon={<RefreshCw className="w-4 h-4" />} onClick={handleSubmit} disabled={!canSubmit}>
+          Add to queue ({selected.length})
+        </Button>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Input & Target Options */}
-        <div className="lg:col-span-7 space-y-5">
-          <div className="tn-card p-5 space-y-4">
-            <DropZone
-              title="Drop a media file here, or click to load sample"
-              subtitle={`Selected: ${selectedSource} (${sourceSizeMb} MB)`}
-              acceptLabel="MP4, MKV, WebM, MP3, M4A, WAV"
-              onSelectFile={(name) => {
-                setSelectedSource(name);
-                setSourceSizeMb(342);
-                onToast('Loaded file', name);
-              }}
-            />
+        <div className="lg:col-span-7 space-y-6">
+          {/* 1. Which finished job */}
+          <div className="tn-card overflow-hidden">
+            <div className="p-4 border-b border-[var(--border)] flex items-center gap-2">
+              <FolderOpen className="w-4 h-4 text-[var(--accent)]" />
+              <span className="text-sm font-semibold">1. Choose a finished job</span>
+            </div>
+            {finished.length === 0 ? (
+              <p className="p-6 text-xs text-[var(--muted)]">
+                Nothing to convert yet. Download something first; its files appear here when the job has
+                finished and stay for 24 hours.
+              </p>
+            ) : (
+              <ul className="max-h-64 overflow-y-auto divide-y divide-[var(--border)]">
+                {finished.map((job) => (
+                  <li key={job.id}>
+                    <button
+                      type="button"
+                      onClick={() => setSourceId(job.id)}
+                      className={`w-full flex items-center gap-3 px-4 py-2.5 text-left cursor-pointer hover:bg-[var(--elevated)]/50 ${
+                        job.id === sourceId ? 'bg-[var(--elevated)]' : ''
+                      }`}
+                    >
+                      <span
+                        className={`w-3.5 h-3.5 rounded-full border shrink-0 ${
+                          job.id === sourceId
+                            ? 'bg-[var(--accent)] border-[var(--accent)]'
+                            : 'border-[var(--muted)]'
+                        }`}
+                      />
+                      <span className="flex-1 min-w-0 text-xs sm:text-sm truncate">{job.title}</span>
+                      <span className="shrink-0 text-xs font-mono text-[var(--muted)]">{job.formatLabel}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
-          {/* Target Format & Quality */}
-          <div className="tn-card p-5 space-y-5">
-            <div className="space-y-2">
-              <label className="text-xs font-medium text-[var(--muted)] block">Target Format</label>
-              <SegmentedControl
-                value={targetFormat}
-                onChange={setTargetFormat}
-                options={[
-                  { label: 'MP3', value: 'MP3' },
-                  { label: 'M4A', value: 'M4A' },
-                  { label: 'MP4', value: 'MP4' },
-                  { label: 'WebM', value: 'WebM' },
-                ]}
-              />
-            </div>
-
-            {isAudioTarget ? (
-              <div className="space-y-2">
-                <label className="text-xs font-medium text-[var(--muted)] block">
-                  Audio Bitrate
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {(['128 kbps', '192 kbps', '320 kbps'] as const).map((b) => (
-                    <Chip key={b} mono selected={bitrate === b} onClick={() => setBitrate(b)}>
-                      {b}
-                    </Chip>
-                  ))}
-                </div>
+          {/* 2. Which files */}
+          <div className="tn-card overflow-hidden">
+            <div className="p-4 border-b border-[var(--border)] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <FileAudio className="w-4 h-4 text-[var(--accent)]" />
+                <span className="text-sm font-semibold">2. Choose files</span>
+                <span className="text-xs font-mono text-[var(--muted)]">
+                  ({selected.length} of {files.length} ticked)
+                </span>
               </div>
-            ) : (
-              <div className="space-y-2">
-                <label className="text-xs font-medium text-[var(--muted)] block">
-                  Video Quality Preset
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {(['High (CRF 18)', 'Balanced (CRF 23)', 'Compact (CRF 28)'] as const).map(
-                    (p) => (
-                      <Chip
-                        key={p}
-                        mono
-                        selected={videoPreset === p}
-                        onClick={() => setVideoPreset(p)}
-                      >
-                        {p}
-                      </Chip>
-                    )
-                  )}
-                </div>
+              <button
+                type="button"
+                disabled={files.length === 0}
+                onClick={() => setSelected(allSelected ? [] : files.map((f) => f.path))}
+                className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] hover:text-[var(--accent)] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              >
+                {allSelected ? (
+                  <CheckSquare className="w-4 h-4 text-[var(--accent)]" />
+                ) : (
+                  <Square className="w-4 h-4" />
+                )}
+                {allSelected ? 'Untick all' : 'Tick all'}
+              </button>
+            </div>
+            {filesState.status === 'idle' && (
+              <p className="p-6 text-xs text-[var(--muted)]">Choose a job above to see its audio and video files.</p>
+            )}
+            {filesState.status === 'loading' && (
+              <div className="p-4">
+                <SkeletonCard />
               </div>
             )}
-
-            {/* Before / After Estimate */}
-            <div className="p-4 rounded-xl bg-[var(--bg)] border border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <div>
-                  <div className="text-[11px] font-mono text-[var(--muted)]">BEFORE</div>
-                  <div className="text-lg font-mono font-bold">{sourceSizeMb} MB</div>
-                </div>
-                <ArrowRight className="w-4 h-4 text-[var(--accent)]" />
-                <div>
-                  <div className="text-[11px] font-mono text-[var(--muted)]">EST. AFTER</div>
-                  <div className="text-lg font-mono font-bold text-[var(--success)]">
-                    ~{estimatedAfterMb} MB
-                  </div>
-                </div>
+            {filesState.status === 'error' && (
+              <div className="p-4">
+                <Banner tone="error" title="Could not list the files" description={filesState.message} />
               </div>
-              <StatusBadge tone="success">-{savingsPct}% smaller</StatusBadge>
-            </div>
-
-            <Button
-              size="lg"
-              className="w-full"
-              icon={<Play className="w-4 h-4" />}
-              onClick={handleStartConvert}
-            >
-              Convert to {targetFormat}
-            </Button>
+            )}
+            {filesState.status === 'ready' && files.length === 0 && (
+              <p className="p-6 text-xs text-[var(--muted)]">
+                This job has no audio or video files (transcripts and code jobs only make text).
+              </p>
+            )}
+            {files.length > 0 && (
+              <ul className="max-h-80 overflow-y-auto divide-y divide-[var(--border)]">
+                {files.map((file) => {
+                  const checked = selected.includes(file.path);
+                  return (
+                    <li key={file.path}>
+                      <button
+                        type="button"
+                        onClick={() => toggleFile(file.path)}
+                        className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-[var(--elevated)]/50 cursor-pointer"
+                      >
+                        {checked ? (
+                          <CheckSquare className="w-4 h-4 text-[var(--accent)] shrink-0" />
+                        ) : (
+                          <Square className="w-4 h-4 text-[var(--muted)] shrink-0" />
+                        )}
+                        <span className="flex-1 min-w-0 text-xs sm:text-sm truncate">{file.path}</span>
+                        <span className="shrink-0 text-xs font-mono text-[var(--muted)]">
+                          {formatBytes(file.size)}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
         </div>
 
-        {/* Right: Conversion Queue */}
-        <div className="lg:col-span-5 tn-card p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <RefreshCw className="w-4 h-4 text-[var(--accent)]" />
-              <h2 className="text-base font-semibold">Conversion Queue</h2>
+        {/* 3. Target */}
+        <div className="lg:col-span-5 tn-card p-4 sm:p-5 space-y-5">
+          <div className="space-y-2">
+            <span className="text-xs font-medium text-[var(--muted)] block">3. Convert to</span>
+            <div className="flex flex-wrap gap-1.5">
+              {CONVERT_FORMATS.map((f) => (
+                <Chip key={f.value} mono selected={format === f.value} onClick={() => setFormat(f.value)}>
+                  {f.label}
+                </Chip>
+              ))}
             </div>
-            <StatusBadge tone="cyan">{tasks.length} jobs</StatusBadge>
           </div>
 
-          <div className="space-y-3">
-            {tasks.map((task) => (
-              <div
-                key={task.id}
-                className="p-3.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] space-y-2.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-mono font-medium truncate">
-                      {task.sourceName}
-                    </div>
-                    <div className="text-[11px] font-mono text-[var(--muted)] mt-0.5">
-                      {task.targetFormat} · {task.beforeSize} → {task.afterSize}
-                    </div>
-                  </div>
-                  <StatusBadge
-                    tone={
-                      task.status === 'completed'
-                        ? 'success'
-                        : task.status === 'running'
-                          ? 'cyan'
-                          : 'neutral'
-                    }
-                    dot
-                  >
-                    {task.status}
-                  </StatusBadge>
+          <div className="space-y-2">
+            <span className="text-xs font-medium text-[var(--muted)] block">
+              {audioTarget ? 'Audio bitrate' : 'Video quality'}
+            </span>
+            {audioTarget ? (
+              <>
+                <div className="flex flex-wrap gap-1.5">
+                  {AUDIO_KBPS.map((kbps) => (
+                    <Chip key={kbps} mono selected={audioKbps === kbps} onClick={() => setAudioKbps(kbps)}>
+                      {kbps} kbps
+                    </Chip>
+                  ))}
                 </div>
-                <div className="flex items-center gap-2.5">
-                  <ProgressBar
-                    value={task.progress}
-                    tone={task.status === 'completed' ? 'success' : 'cyan'}
-                    height="sm"
-                  />
-                  <span className="text-[11px] font-mono text-[var(--muted)] w-9 text-right">
-                    {task.progress}%
-                  </span>
+                <p className="text-[11px] text-[var(--muted)]">
+                  About {audioMegabytesPerMinute(audioKbps)} MB per minute of sound.
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-1.5">
+                  {VIDEO_QUALITIES.map((q) => (
+                    <Chip key={q.value} selected={videoQuality === q.value} onClick={() => setVideoQuality(q.value)}>
+                      {q.label}
+                    </Chip>
+                  ))}
                 </div>
-              </div>
-            ))}
+                <p className="text-[11px] text-[var(--muted)]">
+                  Sound uses the bitrate below. High keeps the most detail and makes the biggest file.
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {AUDIO_KBPS.map((kbps) => (
+                    <Chip key={kbps} mono selected={audioKbps === kbps} onClick={() => setAudioKbps(kbps)}>
+                      {kbps}k
+                    </Chip>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
+
+          {format === 'webm' && (
+            <Banner
+              tone="warning"
+              title="WebM takes a while"
+              description="Encoding VP9 is slow. A long video can take several times its own length on a shared server. Prefer MP4 unless you need WebM."
+            />
+          )}
+
+          <p className="text-[11px] text-[var(--muted)] border-t border-[var(--border)] pt-3">
+            The job appears in the Queue; its converted files are kept for 24 hours like any other job. The
+            original files are not changed. A video with no sound cannot become an MP3 or M4A.
+          </p>
         </div>
       </div>
     </div>

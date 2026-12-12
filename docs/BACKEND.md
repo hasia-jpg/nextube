@@ -34,7 +34,7 @@ What is still missing or worth knowing:
 1. **Jobs are in memory, by design** (see "Decisions"). After a restart the job list is empty, so earlier results can no longer be reached; their files are removed about 15 minutes later by the orphan sweep.
 2. **"Skip already downloaded" now works per job.** The archive lives in the job's own folder, so it makes a retry or resume skip finished videos, but a new job for the same playlist downloads everything again.
 3. **Disk usage is measured by walking folders** when a job is created and when the clean-up runs. That is fine for a small server; a large one would keep a running total.
-4. **The Convert screen** still uses mock data. The Queue screen's Files panel is where results come from today.
+4. Results of transcript, code and convert jobs are read from the Queue screen's Files panel; there is no in-browser viewer.
 5. The yt-dlp options behind the job limits (`--match-filters "duration <=? N & !is_live"`, `--max-downloads`, `--max-filesize`) were written from the yt-dlp documentation and have not been run against the real tool; see the check in `DEPLOYMENT.md`.
 
 ## Cookies (age-restricted and members-only videos)
@@ -65,6 +65,18 @@ Package `dev.nextube.transcripts`, no Spring and no processes, so it is fully un
 - **When it ends:** at least one transcript made means the job completes (the `index.csv` lists the rest); none made means it fails. A block fails it with the rate-limit advice. Any other outcome fails with "No transcripts could be made: 2 no transcript, 1 unavailable." and advice that points at `index.csv`.
 - **Not done:** the proxy setting and a transcript viewer in the browser (read the files from the Queue instead); resume continues from the start of the job but finished videos are `cached`.
 - **Not tried with real YouTube.** The parser, language choice and runner have only met scripted yt-dlp output and hand-written samples. Run a real job (check 7 in `DEPLOYMENT.md`) before trusting rolling-caption handling.
+
+## Convert (built end to end; not yet tried with real media)
+
+Package `dev.nextube.convert`.
+
+- **What it does:** converts files of one of the person's own *finished* jobs to MP3, M4A, MP4 or WebM with ffmpeg, into the new job's `files` folder. Uploading a local file (FR-31) is not built.
+- **As a job:** `POST /api/jobs` with `"type": "convert"`, `sourceJobId`, `files` (relative paths from that job's file list, at most 50), `url` (the source job's link; required by the request shape, not used), and optional `convert` settings `{format, audioKbps, videoQuality}`. The controller refuses a job that is not the caller's (answered like a missing job), is not completed, or a file that is not an audio or video file, and resolves every path with `JobStorage.resolveFile`, the same check the download links use, so a path can never leave that job's folder. The result is named like the source (`Lecture 1.mp3`, then `Lecture 1 (2).mp3` if taken). Job label reads like `Convert · MP3 192k`.
+- **ffmpeg arguments** (`FfmpegArgs`): `-nostdin -y -progress pipe:1`, subtitles and data streams dropped. MP3 `libmp3lame`, M4A `aac` (+faststart), both with `-vn`; MP4 `libx264` (CRF 20 / 23 / 28 for high / balanced / compact), `yuv420p`, `aac`; WebM `libvpx-vp9` (CRF 28 / 33 / 38, row-mt), `libopus`. Audio bitrate options: 96, 128, 160, 192, 256, 320 kbps (anything else is snapped to the nearest). Paths follow `-i` and the end of the options, so a file name can never be read as an option.
+- **Progress** (`FfmpegProgress`): the input's `Duration:` line, then `out_time_us=` lines, per file and overall; the speed is ffmpeg's own figure.
+- **Failures:** a file that cannot be converted (no sound to extract, damaged, already expired) is reported in the job log and the rest carry on; the partial output is deleted. A job that converted nothing fails with "Nothing could be converted: ..." and advice. Cancelling removes the unfinished file.
+- **Cost:** VP9 encoding is slow and uses a lot of CPU; the number of jobs running at once (`nextube.jobs.max-concurrent`) is the only limit. Output size is not capped beyond the visitor's disk quota, which is checked when the job is created.
+- **Not built:** a size estimate beyond "about N MB per minute of sound", upload of local files, and a video resolution or crop option.
 
 ## Code extractor (built end to end; not yet tried against real YouTube)
 

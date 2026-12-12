@@ -51,6 +51,7 @@ In production the static frontend is on Vercel and forwards `/api` to the backen
 | `jobs` | `JobManager` (the only holder of job state), failure advice, `Janitor`, per-session and per-address limits |
 | `storage` | Per-job folders, safe path resolution, HMAC-signed links, ZIP, disk quotas |
 | `transcripts` | Subtitle parser, language chooser, renderers, runner; a transcript is a job type in the same manager. `code` finds code and GitHub links in descriptions and comments, as the third job type |
+| `convert` | ffmpeg conversion of a finished job's files into a new job; inputs are resolved with the same safe path check as downloads |
 
 ## 5. Technology choices
 
@@ -85,7 +86,7 @@ The port is done one tool at a time, behind small interfaces, with the Python im
 5. On finish the job is completed or failed; a failure carries a reason code and a suggested fix. Files are listed by `GET /api/jobs/{id}/files` with signed links and a ZIP link.
 6. The `Janitor` deletes the job and its files 24 hours after it finished.
 
-**States:** queued, running, paused, completed, failed, cancelled. **Pause** stops the process but keeps partial files; **resume** and **retry** continue with yt-dlp's resume and the job's own archive file, so finished videos are skipped. **Job types** today: download, transcript and code (`type` in `POST /api/jobs`). Planned: convert, github_fetch.
+**States:** queued, running, paused, completed, failed, cancelled. **Pause** stops the process but keeps partial files; **resume** and **retry** continue with yt-dlp's resume and the job's own archive file, so finished videos are skipped. **Job types** today: download, transcript, code and convert (`type` in `POST /api/jobs`). Planned: github_fetch.
 
 ## 8. Interfaces
 

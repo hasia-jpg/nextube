@@ -104,9 +104,16 @@ export interface CodeSettingsPayload {
   retries?: number;
 }
 
+/** Settings of a convert job. */
+export interface ConvertSettingsPayload {
+  format?: string;
+  audioKbps?: number;
+  videoQuality?: string;
+}
+
 export interface CreateJobPayload {
   /** Omitted means "download". */
-  type?: 'download' | 'transcript' | 'code';
+  type?: 'download' | 'transcript' | 'code' | 'convert';
   url: string;
   title?: string;
   thumbnail?: string;
@@ -118,6 +125,10 @@ export interface CreateJobPayload {
   transcript?: TranscriptSettingsPayload;
   /** For a code job. */
   code?: CodeSettingsPayload;
+  /** For a convert job: the finished job whose files are converted, and the files (relative paths). */
+  sourceJobId?: string;
+  files?: string[];
+  convert?: ConvertSettingsPayload;
 }
 
 export interface ToastMessage {

@@ -216,9 +216,7 @@ export default function App() {
         );
       case 'convert':
         return (
-          <ConvertScreen
-            onToast={(t, d) => pushToast(t, d)}
-          />
+          <ConvertScreen jobs={jobs} onAddToQueue={handleAddToQueue} />
         );
       case 'queue':
         return (

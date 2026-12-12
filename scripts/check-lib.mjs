@@ -4,6 +4,7 @@ import { formatBytes, timeLeft } from '../node_modules/.cache/nextube-checks/lib
 import { buildDownloadOptions, speedLimitFromLabel } from '../node_modules/.cache/nextube-checks/lib/downloadOptions.js';
 import { buildTranscriptPayload, isLanguageCode } from '../node_modules/.cache/nextube-checks/lib/transcriptOptions.js';
 import { buildCodePayload } from '../node_modules/.cache/nextube-checks/lib/codeOptions.js';
+import { audioMegabytesPerMinute, buildConvertPayload, isAudioFormat, isMediaFile } from '../node_modules/.cache/nextube-checks/lib/convertOptions.js';
 import { inspect, jobAction, getCookiesStatus, uploadCookies, deleteCookies, MAX_COOKIES_BYTES, watchJob, listJobFiles, deleteJob, serverUrl, ApiError, API_BASE } from '../node_modules/.cache/nextube-checks/lib/api.js';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
@@ -233,6 +234,26 @@ assert.equal(timeLeft('nope', NOW), '');
   assert.equal('retries' in payload.code, false);
   assert.equal(payload.thumbnail, 'https://i.ytimg.com/x.jpg');
   assert.equal(buildCodePayload({ ...form, language: 'cobol' }).code.language, 'auto', 'unknown languages fall back to auto');
+}
+
+// convert payload
+{
+  const form = {
+    sourceJob: { id: 'job-1', url: 'https://www.youtube.com/watch?v=AAAAAAAAAAA', title: 'Lecture' },
+    files: ['Lecture/01 - Intro.mp4', 'a.mkv'],
+    format: 'webm', audioKbps: 128, videoQuality: 'compact',
+  };
+  const payload = buildConvertPayload(form);
+  assert.equal(payload.type, 'convert');
+  assert.equal(payload.sourceJobId, 'job-1');
+  assert.deepEqual(payload.files, ['Lecture/01 - Intro.mp4', 'a.mkv']);
+  assert.deepEqual(payload.convert, { format: 'webm', audioKbps: 128, videoQuality: 'compact' });
+  assert.equal(buildConvertPayload({ ...form, format: 'avi', videoQuality: 'ultra' }).convert.format, 'mp3');
+  assert.equal(buildConvertPayload({ ...form, videoQuality: 'ultra' }).convert.videoQuality, 'balanced');
+  assert.ok(isMediaFile('x.MP4') && isMediaFile('a/b.flac') && !isMediaFile('notes.md') && !isMediaFile('.mp4') && !isMediaFile('index.csv'));
+  assert.ok(isAudioFormat('mp3') && isAudioFormat('m4a') && !isAudioFormat('mp4') && !isAudioFormat('x'));
+  assert.equal(audioMegabytesPerMinute(192), 1.4);
+  assert.equal(audioMegabytesPerMinute(320), 2.3);
 }
 
 console.log('ALL CHECKS PASSED');
