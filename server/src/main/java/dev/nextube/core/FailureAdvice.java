@@ -13,6 +13,10 @@ public record FailureAdvice(String reason, String fix) {
     }
 
     private static final List<Rule> RULES = List.of(
+            new Rule(List.of("nothing could be converted"),
+                    "None of the selected files could be converted.",
+                    "Check that the files have sound or video (a silent video cannot become an MP3), that they "
+                            + "are not damaged, and that the job they came from has not expired."),
             new Rule(List.of("nothing could be saved"),
                     "No code, description or GitHub link could be saved for these videos.",
                     "Open index.csv in the job's files to see why each video failed. Try another language "

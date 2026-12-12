@@ -12,6 +12,8 @@ import dev.nextube.core.YoutubeUrls;
 import dev.nextube.storage.JobStorage;
 import dev.nextube.code.CodeOptions;
 import dev.nextube.code.CodeRunner;
+import dev.nextube.convert.ConvertOptions;
+import dev.nextube.convert.ConvertRunner;
 import dev.nextube.storage.StorageQuota;
 import dev.nextube.transcripts.TranscriptOptions;
 import dev.nextube.transcripts.TranscriptRunner;
@@ -55,13 +57,15 @@ public class JobsController {
     private final ClientLimits limits;
     private final StorageQuota quota;
     private final DownloadLimits downloadLimits;
+    private final JobStorage storage;
 
     public JobsController(JobManager manager, ClientLimits limits, StorageQuota quota,
-                          DownloadLimits downloadLimits) {
+                          DownloadLimits downloadLimits, JobStorage storage) {
         this.manager = manager;
         this.limits = limits;
         this.quota = quota;
         this.downloadLimits = downloadLimits;
+        this.storage = storage;
     }
 
     /**
@@ -76,8 +80,19 @@ public class JobsController {
                                    @Size(max = 500) List<@Size(max = 40) String> videoIds,
                                    @Size(max = 500) List<@Size(max = 200) String> videoTitles,
                                    @Valid TranscriptSettings transcript,
-                                   @Valid CodeSettings code) {
+                                   @Valid CodeSettings code,
+                                   @Size(max = 64) String sourceJobId,
+                                   @Size(max = 50) List<@Size(max = 500) String> files,
+                                   @Valid ConvertSettings convert) {
     }
+
+    /** The settings of a convert job; anything left out takes the default (see {@link ConvertOptions}). */
+    public record ConvertSettings(String format, Integer audioKbps, String videoQuality) {
+    }
+
+    /** Files with these endings can be converted; anything else is refused. */
+    private static final java.util.Set<String> MEDIA_EXTENSIONS = java.util.Set.of("mp4", "mkv", "webm", "mov", "avi",
+            "flv", "m4v", "mpg", "mpeg", "3gp", "m4a", "mp3", "opus", "ogg", "oga", "wav", "flac", "aac", "wma");
 
     /** The settings of a code job; anything left out takes the default (see {@link CodeOptions}). */
     public record CodeSettings(String language, Boolean wrapInClass, Boolean searchComments, Integer minCodeLines,
@@ -101,9 +116,13 @@ public class JobsController {
         quota.checkRoom(JobStorage.keyOf(owner));
         boolean isTranscript = "transcript".equals(request.type());
         boolean isCode = "code".equals(request.type());
-        if (request.type() != null && !isTranscript && !isCode && !request.type().equals("download")) {
+        boolean isConvert = "convert".equals(request.type());
+        if (request.type() != null && !isTranscript && !isCode && !isConvert && !request.type().equals("download")) {
             throw new NextubeException(ReasonCode.INVALID_OPTIONS,
-                    "type must be \"download\", \"transcript\" or \"code\"");
+                    "type must be \"download\", \"transcript\", \"code\" or \"convert\"");
+        }
+        if (isConvert) {
+            return createConvert(owner, request);
         }
         YoutubeUrl source = YoutubeUrls.classify(request.url())
                 .orElseThrow(() -> new NextubeException(ReasonCode.INVALID_URL));
@@ -168,6 +187,53 @@ public class JobsController {
                 ? request.thumbnail() : Formatting.thumbnailFor(ids.get(0));
         return manager.create(owner, new JobManager.NewJob(source.url(), title, sourceType(source.kind()),
                 DownloadOptions.defaults(), label, thumbnail, work));
+    }
+
+    /**
+     * Converts files of one of the person's own finished jobs. Each file is looked up by the same safe
+     * resolution the download links use, so a path can never leave that job's folder, and a job that belongs
+     * to another session is answered as if it did not exist.
+     */
+    private JobView createConvert(String owner, CreateJobRequest request) {
+        if (request.sourceJobId() == null || request.sourceJobId().isBlank()) {
+            throw new NextubeException(ReasonCode.INVALID_OPTIONS, "sourceJobId is required");
+        }
+        JobView sourceJob = manager.get(owner, request.sourceJobId());
+        if (!"completed".equals(sourceJob.state())) {
+            throw new NextubeException(ReasonCode.INVALID_OPTIONS, "Pick a job that has finished.");
+        }
+        if (request.files() == null || request.files().isEmpty()) {
+            throw new NextubeException(ReasonCode.INVALID_OPTIONS, "files must list at least one file");
+        }
+        ConvertSettings c = request.convert();
+        ConvertOptions options = c == null
+                ? ConvertOptions.defaults()
+                : ConvertOptions.of(c.format(), c.audioKbps(), c.videoQuality());
+
+        String ownerKey = JobStorage.keyOf(owner);
+        java.util.LinkedHashSet<String> wanted = new java.util.LinkedHashSet<>(request.files());
+        if (wanted.size() > ConvertOptions.MAX_FILES) {
+            throw new NextubeException(ReasonCode.LIMIT_REACHED, "You can convert at most "
+                    + ConvertOptions.MAX_FILES + " files at a time.");
+        }
+        List<ConvertRunner.Input> inputs = new java.util.ArrayList<>();
+        for (String relative : wanted) {
+            String name = relative == null ? "" : relative.substring(relative.lastIndexOf('/') + 1);
+            String extension = name.lastIndexOf('.') > 0
+                    ? name.substring(name.lastIndexOf('.') + 1).toLowerCase(java.util.Locale.ROOT) : "";
+            if (!MEDIA_EXTENSIONS.contains(extension)) {
+                throw new NextubeException(ReasonCode.INVALID_OPTIONS, "Only audio and video files can be converted.");
+            }
+            java.nio.file.Path file = storage.resolveFile(ownerKey, request.sourceJobId(), relative)
+                    .orElseThrow(() -> new NextubeException(ReasonCode.INVALID_OPTIONS,
+                            "A selected file is not available any more."));
+            inputs.add(new ConvertRunner.Input(file, file.getFileName().toString()));
+        }
+        String heading = sourceJob.title() == null ? "" : sourceJob.title();
+        String title = "Convert: " + (heading.length() > 150 ? heading.substring(0, 150) : heading);
+        return manager.create(owner, new JobManager.NewJob(sourceJob.sourceUrl(), title, "Convert",
+                DownloadOptions.defaults(), options.label(), sourceJob.thumbnail(), null, null,
+                new ConvertRunner.ConvertJob(heading, inputs, options)));
     }
 
     private JobView createCode(String owner, CreateJobRequest request, YoutubeUrl source) {

@@ -4,6 +4,7 @@ import dev.nextube.core.DownloadLimits;
 import dev.nextube.download.DownloadRunner;
 import dev.nextube.process.StreamingProcess;
 import dev.nextube.code.CodeRunner;
+import dev.nextube.convert.ConvertRunner;
 import dev.nextube.storage.CookieStore;
 import dev.nextube.storage.JobStorage;
 import dev.nextube.transcripts.Sleeper;
@@ -27,6 +28,7 @@ public class JobsConfig {
             CookieStore cookies,
             DownloadLimits downloadLimits,
             @Value("${nextube.ytdlp.path:yt-dlp}") String ytDlpPath,
+            @Value("${nextube.ffmpeg.path:ffmpeg}") String ffmpegPath,
             @Value("${nextube.jobs.max-concurrent:2}") int maxConcurrent,
             @Value("${nextube.jobs.max-log-lines:500}") int maxLogLines,
             @Value("${nextube.jobs.max-active-per-owner:3}") int maxActivePerOwner,
@@ -36,6 +38,7 @@ public class JobsConfig {
         JsonParser json = JsonParserFactory.getJsonParser();
         TranscriptRunner transcripts = new TranscriptRunner(ytDlpPath, process, json::parseMap, Sleeper.REAL);
         CodeRunner codeRunner = new CodeRunner(ytDlpPath, process, json::parseMap, Sleeper.REAL);
+        ConvertRunner convertRunner = new ConvertRunner(ffmpegPath, process);
         return new JobManager((job, attempt, ctx) -> {
                     Path jobDir = storage.jobDir(JobStorage.keyOf(job.owner()), job.jobId());
                     // yt-dlp rewrites the cookie file it is given, so the job gets its own copy, and the
@@ -49,6 +52,8 @@ public class JobsConfig {
                         Path cookieFile = useCookies ? copy : null;
                         if (job.transcript() != null) {
                             transcripts.run(job.transcript(), ctx, jobDir, cookieFile, null).requireTranscripts();
+                        } else if (job.convert() != null) {
+                            convertRunner.run(job.convert(), ctx, jobDir).requireConverted();
                         } else if (job.code() != null) {
                             codeRunner.run(job.code(), ctx, jobDir, cookieFile, null).requireFiles();
                         } else {
