@@ -3,6 +3,7 @@ import { mapJob, applyJobEvent, upsertJob, isTerminal, formatCreatedAt, MAX_LOG_
 import { formatBytes, timeLeft } from '../node_modules/.cache/nextube-checks/lib/format.js';
 import { buildDownloadOptions, speedLimitFromLabel } from '../node_modules/.cache/nextube-checks/lib/downloadOptions.js';
 import { buildTranscriptPayload, isLanguageCode } from '../node_modules/.cache/nextube-checks/lib/transcriptOptions.js';
+import { buildCodePayload } from '../node_modules/.cache/nextube-checks/lib/codeOptions.js';
 import { inspect, jobAction, getCookiesStatus, uploadCookies, deleteCookies, MAX_COOKIES_BYTES, watchJob, listJobFiles, deleteJob, serverUrl, ApiError, API_BASE } from '../node_modules/.cache/nextube-checks/lib/api.js';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
@@ -213,6 +214,25 @@ assert.equal(timeLeft('nope', NOW), '');
   assert.equal(payload.thumbnail, undefined);
   assert.equal(payload.transcript.combine, false);
   assert.ok(isLanguageCode('zh-Hans-CN') && !isLanguageCode('e') && !isLanguageCode('en-') && !isLanguageCode('en-US-x-y-z'));
+}
+
+// code payload
+{
+  const form = {
+    source: { url: 'https://www.youtube.com/playlist?list=PL1', title: 'Course', thumbnail: 'https://i.ytimg.com/x.jpg' },
+    videos: [{ id: 'AAAAAAAAAAA', title: 'One' }],
+    language: 'c++', wrapInClass: false, searchComments: true, minLines: '3', delayMs: '', retries: 'x',
+  };
+  const payload = buildCodePayload(form);
+  assert.equal(payload.type, 'code');
+  assert.deepEqual(payload.videoIds, ['AAAAAAAAAAA']);
+  assert.equal(payload.code.language, 'c++');
+  assert.equal(payload.code.wrapInClass, false);
+  assert.equal(payload.code.minCodeLines, 3);
+  assert.equal('delayMillis' in payload.code, false);
+  assert.equal('retries' in payload.code, false);
+  assert.equal(payload.thumbnail, 'https://i.ytimg.com/x.jpg');
+  assert.equal(buildCodePayload({ ...form, language: 'cobol' }).code.language, 'auto', 'unknown languages fall back to auto');
 }
 
 console.log('ALL CHECKS PASSED');

@@ -34,7 +34,7 @@ What is still missing or worth knowing:
 1. **Jobs are in memory, by design** (see "Decisions"). After a restart the job list is empty, so earlier results can no longer be reached; their files are removed about 15 minutes later by the orphan sweep.
 2. **"Skip already downloaded" now works per job.** The archive lives in the job's own folder, so it makes a retry or resume skip finished videos, but a new job for the same playlist downloads everything again.
 3. **Disk usage is measured by walking folders** when a job is created and when the clean-up runs. That is fine for a small server; a large one would keep a running total.
-4. **The Transcripts, Code extractor and Convert screens** still use mock data. The Queue screen's Files panel is where results come from today.
+4. **The Convert screen** still uses mock data. The Queue screen's Files panel is where results come from today.
 5. The yt-dlp options behind the job limits (`--match-filters "duration <=? N & !is_live"`, `--max-downloads`, `--max-filesize`) were written from the yt-dlp documentation and have not been run against the real tool; see the check in `DEPLOYMENT.md`.
 
 ## Cookies (age-restricted and members-only videos)
@@ -65,6 +65,19 @@ Package `dev.nextube.transcripts`, no Spring and no processes, so it is fully un
 - **When it ends:** at least one transcript made means the job completes (the `index.csv` lists the rest); none made means it fails. A block fails it with the rate-limit advice. Any other outcome fails with "No transcripts could be made: 2 no transcript, 1 unavailable." and advice that points at `index.csv`.
 - **Not done:** the proxy setting and a transcript viewer in the browser (read the files from the Queue instead); resume continues from the start of the job but finished videos are `cached`.
 - **Not tried with real YouTube.** The parser, language choice and runner have only met scripted yt-dlp output and hand-written samples. Run a real job (check 7 in `DEPLOYMENT.md`) before trusting rolling-caption handling.
+
+## Code extractor (built end to end; not yet tried against real YouTube)
+
+Package `dev.nextube.code`. It is an independent implementation from the spec (the Python tool's source is not in this repository), so it is not guaranteed to match that tool's output line for line.
+
+- `LineScorer` and `CodeFinder`: score each line as code, prose, blank or neutral from simple signs (a trailing `;` or brace, a language keyword at the start, a link, a timestamp, a long sentence). Consecutive code lines form a block; a couple of blank or comment lines (more while a brace is open) stay inside it, a line of ordinary writing ends it. The block is cut from its first to its last code line, so the sentence before it and "subscribe!" after it are left out. The biggest block wins.
+- Languages: Java, Python, JavaScript and C++, detected per block by counting each language's own signs, or fixed by the person.
+- `JavaWrapper`: code that declares a type is left alone and the public type names the file (`Account.java`); loose methods get a `Main` class; loose statements get a `Main` class with a `main` method; imports are hoisted. Can be switched off.
+- `GitHubLinks`: repository links (`github.com/owner/repo`, with or without `https://`), each once; GitHub's own pages and owner-only links are ignored; `.git` and trailing punctuation are removed.
+- `CodeExtractor`: looks in the description, then the pinned comment, then the uploader's own comments; the first place with a block of at least `minCodeLines` lines wins. With no code, the description is kept as a fallback.
+- `CodeRunner`: one `yt-dlp --dump-json` call per video, with `--write-comments --extractor-args youtube:max_comments=50,all,0,0;comment_sort=top` when comments are searched (comments are slower and add risk of a block, so they can be switched off). Same pacing, retries, block handling and cancel behaviour as the transcript runner. Writes `files/NN_Title/<code file>` (or `description.txt`), `github_links.txt` when links were found, and `files/index.csv` (statuses `code_found`, `description_only`, `nothing_found`, `unavailable`, `age_restricted`, `blocked`, `skipped`, `error`). A job that saved nothing fails with "Nothing could be saved: ..." and advice pointing at `index.csv`.
+- **As a job:** `POST /api/jobs` with `"type": "code"`, `url`, `videoIds` (up to 200), optional `videoTitles`, and optional `code` settings `{language, wrapInClass, searchComments, minCodeLines, delayMillis, retries}`. The job's `formatLabel` reads `Code · auto` or `Code · Java`.
+- **Not built:** downloading the repositories as ZIPs (FR-26): only the links are saved; shell commands and other languages are not recognised; the heuristic has only been tried on hand-written samples.
 
 ## Built so far (Java)
 
@@ -106,7 +119,7 @@ The client code is in `src/lib/`: `api.ts` (calls and the SSE stream), `jobs.ts`
 | Queue screen | `GET /api/jobs`, `POST /api/jobs/{id}/pause\|resume\|cancel\|retry`, `GET /api/jobs/{id}/events` | Connected. Loads on start-up and when the Queue or Dashboard opens; follows every unfinished job live and closes the stream when the job ends. Delete removes a finished job and its files (`DELETE /api/jobs/{id}`); "Clear" only hides one in the browser |
 | Settings and Dashboard service panels | `GET /api/system/status` | Connected through `useSystemStatus()`; shows yt-dlp, ffmpeg and Deno, or "unreachable" |
 
-Settings cookies: connected (`getCookiesStatus`, `uploadCookies`, `deleteCookies`).
+Transcripts and Code Extractor: connected (create a job, read results from the Queue's files). Settings cookies: connected (`getCookiesStatus`, `uploadCookies`, `deleteCookies`).
 
 Known gaps: the server has no separate "embed cover art" option, so the Download screen's cover toggle and the tags toggle both switch on `embedTags`; Transcripts, Code extractor and Convert screens still use mock data (the Transcripts screen is the exception: see below).
 

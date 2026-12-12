@@ -52,7 +52,7 @@ nextube/
 | Dashboard | Stats, active jobs, recent library, tools status chip | FR-41 (display only) |
 | Download | FR-5 to FR-12, FR-14: quality (Best to 360p), audio MP3/M4A, subtitles, range, since-date, Shorts/Live, speed limit, retry passes, skip downloaded, chapters and tags | Playlist table is mock data |
 | Transcripts | FR-15 to FR-19, FR-21 | Connected (create job). Pick videos, languages, formats, timestamps, combined file, delay, retries. Results are read from the job's files in the Queue; there is no in-browser viewer and no proxy field |
-| Code Extractor | FR-22 to FR-28: language selector (Auto-detect, Java, Python, JavaScript, C++), source badges, wrap in class, ZIP, linked GitHub repos with repo ZIP, OCR Beta card | `TypeScript` exists in the data types but not in the selector |
+| Code Extractor | FR-22 to FR-25, FR-27 | Connected (create job). Pick videos, language, wrap in class, comment search, minimum lines, delay, retries. Results are read from the job's files in the Queue; repository ZIP downloads (FR-26) are not built |
 | Convert | FR-29, FR-30: MP3, M4A, MP4, WebM | Upload of local files (FR-31, P2) is shown |
 | Queue | FR-34: states, progress, speed, ETA, pause, resume, cancel, logs, failure reason and fix | |
 | Settings | FR-39, FR-40, FR-41: defaults, cookies, proxy, theme, yt-dlp and ffmpeg status | |

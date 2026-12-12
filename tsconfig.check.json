@@ -10,5 +10,5 @@
     "rootDir": "src",
     "outDir": "node_modules/.cache/nextube-checks"
   },
-  "files": ["src/lib/jobs.ts", "src/lib/api.ts", "src/lib/downloadOptions.ts", "src/lib/session.ts", "src/lib/format.ts", "src/lib/transcriptOptions.ts"]
+  "files": ["src/lib/jobs.ts", "src/lib/api.ts", "src/lib/downloadOptions.ts", "src/lib/session.ts", "src/lib/format.ts", "src/lib/transcriptOptions.ts", "src/lib/codeOptions.ts"]
 }

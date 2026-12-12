@@ -211,7 +211,7 @@ export default function App() {
           <CodeExtractorScreen
             url={globalUrl}
             onUrlChange={setGlobalUrl}
-            onToast={(t, d) => pushToast(t, d)}
+            onAddToQueue={handleAddToQueue}
           />
         );
       case 'convert':

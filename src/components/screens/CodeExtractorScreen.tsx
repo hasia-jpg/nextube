@@ -1,56 +1,54 @@
 import React, { useState } from 'react';
-import {
-  Archive,
-  Code2,
-  Download,
-  ExternalLink,
-  FileCode,
-  FolderGit2,
-  Link2,
-  ScanText,
-  Sparkles,
-  Star,
-} from 'lucide-react';
-import { MOCK_CODE_ITEMS, SAMPLE_PLAYLIST_URL } from '../../data/mockData';
-import {
-  Button,
-  Chip,
-  CodeBlock,
-  StatusBadge,
-  Toggle,
-} from '../ui/Primitives';
+import { ChevronDown, ChevronUp, Code2, Link2 } from 'lucide-react';
+import { buildCodePayload, CODE_LANGUAGES } from '../../lib/codeOptions';
+import { useInspectResult } from '../../lib/useInspectResult';
+import { CreateJobPayload } from '../../types/nextube';
+import { VideoPicker } from '../shared/VideoPicker';
+import { Banner, Button, Chip, SkeletonCard, StatusBadge, Toggle } from '../ui/Primitives';
 
 interface CodeExtractorScreenProps {
   url: string;
   onUrlChange: (url: string) => void;
-  onToast: (title: string, description?: string) => void;
+  onAddToQueue: (payload: CreateJobPayload) => Promise<void>;
 }
 
-export const CodeExtractorScreen: React.FC<CodeExtractorScreenProps> = ({
-  url,
-  onUrlChange,
-  onToast,
-}) => {
-  const [activeUrl, setActiveUrl] = useState(url || SAMPLE_PLAYLIST_URL);
-  const [language, setLanguage] = useState<'Auto-detect' | 'Java' | 'Python' | 'JavaScript' | 'C++'>('Auto-detect');
-  const [range, setRange] = useState('1-10');
-  const [wrapInClass, setWrapInClass] = useState(false);
+export const CodeExtractorScreen: React.FC<CodeExtractorScreenProps> = ({ url, onUrlChange, onAddToQueue }) => {
+  const { state, selectedIds, setSelectedIds } = useInspectResult(url);
+  const [submitting, setSubmitting] = useState(false);
+
+  const [language, setLanguage] = useState('auto');
+  const [wrapInClass, setWrapInClass] = useState(true);
   const [searchComments, setSearchComments] = useState(true);
-  const [selectedId, setSelectedId] = useState(MOCK_CODE_ITEMS[0].id);
-  const [showDescriptionFallback, setShowDescriptionFallback] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [minLines, setMinLines] = useState('2');
+  const [delayMs, setDelayMs] = useState('350');
+  const [retries, setRetries] = useState('3');
 
-  const selectedItem =
-    MOCK_CODE_ITEMS.find((c) => c.id === selectedId) || MOCK_CODE_ITEMS[0];
+  const result = state.status === 'ready' ? state.result : null;
+  const items = result?.items ?? [];
+  const selected = items.filter((v) => selectedIds.includes(v.id));
+  const canSubmit = result !== null && selected.length > 0 && !submitting;
 
-  const repos = MOCK_CODE_ITEMS.filter((c) => c.githubRepo).map((c) => c.githubRepo!);
-
-  const displayedCode =
-    wrapInClass && selectedItem.code && !selectedItem.code.includes('class ')
-      ? `public class ExtractedSnippet {\n${selectedItem.code
-          .split('\n')
-          .map((l) => '    ' + l)
-          .join('\n')}\n}`
-      : selectedItem.code;
+  const handleSubmit = async () => {
+    if (!result || !canSubmit) return;
+    setSubmitting(true);
+    try {
+      await onAddToQueue(
+        buildCodePayload({
+          source: { url: result.url, title: result.title, thumbnail: result.thumbnail },
+          videos: selected.map((v) => ({ id: v.id, title: v.title })),
+          language,
+          wrapInClass,
+          searchComments,
+          minLines,
+          delayMs,
+          retries,
+        }),
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -58,267 +56,152 @@ export const CodeExtractorScreen: React.FC<CodeExtractorScreenProps> = ({
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Code Extractor</h1>
           <p className="text-xs sm:text-sm text-[var(--muted)] mt-0.5">
-            Extract source code snippets and GitHub repos from descriptions and pinned comments.
+            Collect the code and GitHub links that the author shared in each video's description or comments.
           </p>
         </div>
-        <Button
-          icon={<Archive className="w-4 h-4" />}
-          onClick={() =>
-            onToast('Packaged ZIP archive', 'Downloaded brocode-java-extracted-code.zip (3 files)')
-          }
-        >
-          Download all as ZIP
+        <Button size="lg" icon={<Code2 className="w-4 h-4" />} onClick={handleSubmit} disabled={!canSubmit}>
+          Add to queue ({selected.length})
         </Button>
       </div>
 
-      {/* Extractor Controls */}
       <div className="tn-card p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row gap-2">
-          <div className="relative flex-1">
-            <Link2 className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={activeUrl}
-              onChange={(e) => {
-                setActiveUrl(e.target.value);
-                onUrlChange(e.target.value);
-              }}
-              placeholder="Paste YouTube video or playlist URL..."
-              className="tn-input w-full pl-9 pr-3 py-2 text-xs sm:text-sm font-mono"
-            />
+        <div className="relative">
+          <Link2 className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={url}
+            onChange={(e) => onUrlChange(e.target.value)}
+            placeholder="Paste a YouTube video, playlist, or channel URL..."
+            className="tn-input w-full pl-9 pr-28 py-2.5 text-xs sm:text-sm font-mono"
+          />
+          {result && (
+            <span className="absolute right-2.5 top-1/2 -translate-y-1/2">
+              <StatusBadge tone="cyan" dot>
+                {result.kind.toUpperCase()}
+              </StatusBadge>
+            </span>
+          )}
+        </div>
+        {state.status === 'idle' && (
+          <p className="text-xs text-[var(--muted)]">
+            Paste a link to see its videos. Nothing is fetched until you add it to the queue.
+          </p>
+        )}
+        {state.status === 'loading' && <SkeletonCard />}
+        {state.status === 'error' && (
+          <Banner tone="error" title="Could not read this link" description={state.message} />
+        )}
+        {result && (
+          <div className="flex items-center gap-3 p-3 rounded-xl bg-[var(--bg)] border border-[var(--border)]">
+            {result.thumbnail && (
+              <img
+                src={result.thumbnail}
+                alt=""
+                className="w-24 h-14 rounded-lg object-cover border border-[var(--border)] shrink-0"
+              />
+            )}
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold truncate">{result.title}</h2>
+              <p className="text-xs font-mono text-[var(--muted)]">
+                {result.itemCount} {result.itemCount === 1 ? 'video' : 'videos'}
+                {result.truncated && ' (first part shown; the list has more)'}
+              </p>
+            </div>
           </div>
-          <Button
-            icon={<Sparkles className="w-4 h-4" />}
-            onClick={() =>
-              onToast('Scanned 4 videos', 'Found 3 code blocks and 2 linked GitHub repositories')
-            }
-          >
-            Extract Code
-          </Button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-7">
+          <VideoPicker items={items} selectedIds={selectedIds} onChange={setSelectedIds} />
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[var(--border)]">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs text-[var(--muted)] mr-1">Language:</span>
-            {(['Auto-detect', 'Java', 'Python', 'JavaScript', 'C++'] as const).map((lang) => (
-              <Chip
-                key={lang}
-                mono
-                selected={language === lang}
-                onClick={() => setLanguage(lang)}
-              >
-                {lang}
-              </Chip>
-            ))}
+        <div className="lg:col-span-5 tn-card p-4 sm:p-5 space-y-5">
+          <div className="space-y-2">
+            <span className="text-xs font-medium text-[var(--muted)] block">Language</span>
+            <div className="flex flex-wrap gap-1.5">
+              {CODE_LANGUAGES.map((l) => (
+                <Chip key={l.value} selected={language === l.value} onClick={() => setLanguage(l.value)}>
+                  {l.label}
+                </Chip>
+              ))}
+            </div>
+            <p className="text-[11px] text-[var(--muted)]">
+              Auto-detect looks at each block of code. Pick a language if the guess is wrong.
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="text-[var(--muted)]">Range:</span>
-              <input
-                type="text"
-                value={range}
-                onChange={(e) => setRange(e.target.value)}
-                className="tn-input w-16 px-2 py-1 text-xs font-mono text-center"
-              />
-            </div>
-            <Toggle label="Wrap in class" checked={wrapInClass} onChange={setWrapInClass} />
+          <div className="space-y-2.5">
             <Toggle
-              label="Search comments"
+              label="Look in comments too (pinned comment, then the uploader's)"
               checked={searchComments}
               onChange={setSearchComments}
             />
-          </div>
-        </div>
-      </div>
-
-      {/* Main Split: Video List + VS Code Editor */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Videos Found */}
-        <div className="lg:col-span-4 space-y-4">
-          <div className="tn-card overflow-hidden">
-            <div className="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between">
-              <span className="text-sm font-semibold">Scanned Videos</span>
-              <StatusBadge tone="cyan">{MOCK_CODE_ITEMS.length} items</StatusBadge>
-            </div>
-            <div className="divide-y divide-[var(--border)]">
-              {MOCK_CODE_ITEMS.map((item) => {
-                const active = item.id === selectedItem.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedId(item.id);
-                      setShowDescriptionFallback(false);
-                    }}
-                    className={`w-full text-left p-3.5 transition-colors cursor-pointer space-y-1.5 ${
-                      active ? 'bg-[var(--accent)]/10' : 'hover:bg-[var(--elevated)]/40'
-                    }`}
-                  >
-                    <div className="text-xs sm:text-sm font-medium line-clamp-1">
-                      {item.videoTitle}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {item.source ? (
-                        <StatusBadge
-                          tone={
-                            item.source === 'Pinned comment'
-                              ? 'cyan'
-                              : item.source === 'Description'
-                                ? 'violet'
-                                : 'success'
-                          }
-                        >
-                          {item.source}
-                        </StatusBadge>
-                      ) : (
-                        <StatusBadge tone="neutral">No text code</StatusBadge>
-                      )}
-                      <span className="text-[11px] font-mono text-[var(--muted)]">
-                        {item.language} · {item.duration}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            <Toggle
+              label="Wrap Java snippets in a class so they compile"
+              checked={wrapInClass}
+              onChange={setWrapInClass}
+            />
           </div>
 
-          {/* Linked Resources (GitHub Repos) */}
-          <div className="tn-card p-4 space-y-3">
-            <div className="flex items-center gap-2">
-              <FolderGit2 className="w-4 h-4 text-[var(--secondary)]" />
-              <h3 className="text-sm font-semibold">Linked Resources</h3>
-            </div>
-            <div className="space-y-2.5">
-              {repos.map((repo) => (
-                <div
-                  key={repo.name}
-                  className="p-3 rounded-xl bg-[var(--bg)] border border-[var(--border)] space-y-2"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <a
-                      href={repo.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs font-mono font-semibold text-[var(--accent)] hover:underline inline-flex items-center gap-1"
-                    >
-                      {repo.name}
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                    <span className="text-[11px] font-mono text-[var(--muted)] inline-flex items-center gap-1 shrink-0">
-                      <Star className="w-3 h-3 text-[var(--warning)]" />
-                      {repo.stars}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[var(--muted)]">{repo.description}</p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="w-full"
-                    icon={<Download className="w-3.5 h-3.5" />}
-                    onClick={() =>
-                      onToast('Downloading GitHub repo', `Fetching ${repo.name}@main.zip`)
-                    }
-                  >
-                    Download repo ZIP
-                  </Button>
+          <div className="pt-1 border-t border-[var(--border)]">
+            <button
+              type="button"
+              onClick={() => setAdvancedOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--text)] cursor-pointer mt-3"
+            >
+              {advancedOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              Advanced
+            </button>
+            {advancedOpen && (
+              <div className="grid grid-cols-3 gap-3 mt-3">
+                <div>
+                  <label className="text-[11px] text-[var(--muted)] block mb-1">Min. code lines</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={minLines}
+                    onChange={(e) => setMinLines(e.target.value)}
+                    className="tn-input w-full px-2.5 py-1.5 text-xs font-mono"
+                  />
                 </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Code Editor / Fallback / OCR Beta */}
-        <div className="lg:col-span-8 space-y-4">
-          {selectedItem.code ? (
-            <div className="tn-card p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2 min-w-0">
-                  <FileCode className="w-4 h-4 text-[var(--accent)] shrink-0" />
-                  <span className="text-sm font-semibold truncate">{selectedItem.videoTitle}</span>
-                  {selectedItem.source && (
-                    <StatusBadge tone="cyan">{selectedItem.source}</StatusBadge>
-                  )}
+                <div>
+                  <label className="text-[11px] text-[var(--muted)] block mb-1">Delay (ms)</label>
+                  <input
+                    type="number"
+                    min={250}
+                    value={delayMs}
+                    onChange={(e) => setDelayMs(e.target.value)}
+                    className="tn-input w-full px-2.5 py-1.5 text-xs font-mono"
+                  />
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  icon={<Download className="w-3.5 h-3.5" />}
-                  onClick={() =>
-                    onToast('Download started', selectedItem.fileName)
-                  }
-                >
-                  Download file
-                </Button>
-              </div>
-
-              <CodeBlock
-                code={displayedCode}
-                fileName={selectedItem.fileName}
-                language={selectedItem.language}
-                onCopy={() => onToast('Code copied', selectedItem.fileName)}
-              />
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {/* No Code Found Fallback */}
-              <div className="tn-card p-6 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Code2 className="w-4 h-4 text-[var(--muted)]" />
-                    <h3 className="text-sm font-semibold">No code found in description or comments</h3>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setShowDescriptionFallback((v) => !v)}
-                  >
-                    {showDescriptionFallback ? 'Hide description' : 'View description'}
-                  </Button>
+                <div>
+                  <label className="text-[11px] text-[var(--muted)] block mb-1">Retries</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5}
+                    value={retries}
+                    onChange={(e) => setRetries(e.target.value)}
+                    className="tn-input w-full px-2.5 py-1.5 text-xs font-mono"
+                  />
                 </div>
-                <p className="text-xs text-[var(--muted)]">
-                  The creator didn&apos;t paste snippets in text for{' '}
-                  <span className="text-[var(--text)] font-medium">{selectedItem.videoTitle}</span>.
+                <p className="col-span-3 text-[11px] text-[var(--muted)]">
+                  A block needs at least this many lines of code to count. The server keeps the delay between
+                  250 ms and 10 s and the retries between 0 and 5. If YouTube starts refusing requests the job
+                  stops asking and skips the rest.
                 </p>
-                {showDescriptionFallback && (
-                  <div className="p-3.5 rounded-lg bg-[var(--bg)] border border-[var(--border)] text-xs font-mono text-[var(--text)] leading-relaxed">
-                    {selectedItem.descriptionFallback}
-                  </div>
-                )}
               </div>
+            )}
+          </div>
 
-              {/* Beta OCR Card */}
-              <div className="rounded-xl border-2 border-dashed border-[var(--secondary)]/50 bg-[var(--secondary)]/8 p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-[var(--secondary)]/20 border border-[var(--secondary)]/40 flex items-center justify-center text-[var(--secondary)] shrink-0">
-                    <ScanText className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-semibold text-[var(--text)]">
-                        Find code on screen (OCR)
-                      </h3>
-                      <StatusBadge tone="violet">Beta</StatusBadge>
-                    </div>
-                    <p className="text-xs text-[var(--muted)] mt-1 max-w-lg">
-                      Sample video keyframes every 5 seconds and run syntax-aware OCR to reconstruct
-                      IDE code shown on screen.
-                    </p>
-                  </div>
-                </div>
-                <Button
-                  variant="secondary"
-                  onClick={() =>
-                    onToast('OCR scan queued (Beta)', 'Sampling keyframes from 05. Multithreading...')
-                  }
-                >
-                  Run OCR Scan
-                </Button>
-              </div>
-            </div>
-          )}
+          <p className="text-[11px] text-[var(--muted)] border-t border-[var(--border)] pt-3">
+            The job appears in the Queue. Its files hold one folder per video (like{' '}
+            <span className="font-mono">01_Title/Main.java</span>), a <span className="font-mono">description.txt</span>{' '}
+            when a video has no code, GitHub links, and <span className="font-mono">index.csv</span> with what
+            happened to each video.
+          </p>
         </div>
       </div>
     </div>

@@ -94,9 +94,19 @@ export interface TranscriptSettingsPayload {
   retries?: number;
 }
 
+/** Settings of a code job; anything left out takes the server's default. */
+export interface CodeSettingsPayload {
+  language?: string;
+  wrapInClass?: boolean;
+  searchComments?: boolean;
+  minCodeLines?: number;
+  delayMillis?: number;
+  retries?: number;
+}
+
 export interface CreateJobPayload {
   /** Omitted means "download". */
-  type?: 'download' | 'transcript';
+  type?: 'download' | 'transcript' | 'code';
   url: string;
   title?: string;
   thumbnail?: string;
@@ -106,25 +116,8 @@ export interface CreateJobPayload {
   videoIds?: string[];
   videoTitles?: string[];
   transcript?: TranscriptSettingsPayload;
-}
-
-export type CodeSource = 'Description' | 'Pinned comment' | 'Uploader comment';
-
-export interface CodeExtractionItem {
-  id: string;
-  videoTitle: string;
-  duration: string;
-  language: 'Java' | 'Python' | 'JavaScript' | 'C++' | 'TypeScript';
-  fileName: string;
-  source: CodeSource | null;
-  code: string;
-  descriptionFallback: string;
-  githubRepo?: {
-    name: string;
-    url: string;
-    stars: string;
-    description: string;
-  };
+  /** For a code job. */
+  code?: CodeSettingsPayload;
 }
 
 export interface ToastMessage {

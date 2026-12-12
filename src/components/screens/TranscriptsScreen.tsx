@@ -1,17 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import {
-  CheckSquare,
-  ChevronDown,
-  ChevronUp,
-  FileText,
-  Link2,
-  ListVideo,
-  Plus,
-  Square,
-} from 'lucide-react';
-import { ApiError, inspect } from '../../lib/api';
+import React, { useState } from 'react';
+import { ChevronDown, ChevronUp, FileText, Link2, Plus } from 'lucide-react';
 import { buildTranscriptPayload, isLanguageCode } from '../../lib/transcriptOptions';
-import { CreateJobPayload, InspectResult } from '../../types/nextube';
+import { useInspectResult } from '../../lib/useInspectResult';
+import { CreateJobPayload } from '../../types/nextube';
+import { VideoPicker } from '../shared/VideoPicker';
 import { Banner, Button, Chip, SkeletonCard, StatusBadge, Toggle } from '../ui/Primitives';
 
 interface TranscriptsScreenProps {
@@ -20,19 +12,11 @@ interface TranscriptsScreenProps {
   onAddToQueue: (payload: CreateJobPayload) => Promise<void>;
 }
 
-type InspectState =
-  | { status: 'idle' }
-  | { status: 'loading' }
-  | { status: 'ready'; result: InspectResult }
-  | { status: 'error'; message: string };
-
-const INSPECT_DELAY_MS = 500;
 const FORMATS = ['TXT', 'MD', 'JSON', 'SRT', 'VTT'] as const;
 const PRESET_LANGUAGES = ['en', 'en-US', 'es', 'fr', 'de', 'pt', 'ja', 'hi', 'ar'];
 
 export const TranscriptsScreen: React.FC<TranscriptsScreenProps> = ({ url, onUrlChange, onAddToQueue }) => {
-  const [inspectState, setInspectState] = useState<InspectState>({ status: 'idle' });
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const { state: inspectState, selectedIds, setSelectedIds } = useInspectResult(url);
   const [submitting, setSubmitting] = useState(false);
 
   // Languages in priority order: the first one ticked is tried first.
@@ -47,47 +31,14 @@ export const TranscriptsScreen: React.FC<TranscriptsScreenProps> = ({ url, onUrl
   const [delayMs, setDelayMs] = useState('350');
   const [retries, setRetries] = useState('3');
 
-  useEffect(() => {
-    const trimmed = url.trim();
-    if (!trimmed) {
-      setInspectState({ status: 'idle' });
-      return;
-    }
-    const controller = new AbortController();
-    setInspectState({ status: 'loading' });
-    const timer = setTimeout(() => {
-      inspect(trimmed, {}, controller.signal)
-        .then((result) => {
-          setInspectState({ status: 'ready', result });
-          setSelectedIds(result.items.map((v) => v.id));
-        })
-        .catch((error: unknown) => {
-          if (controller.signal.aborted) return;
-          setInspectState({
-            status: 'error',
-            message:
-              error instanceof ApiError || error instanceof Error ? error.message : 'Could not read this link.',
-          });
-        });
-    }, INSPECT_DELAY_MS);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [url]);
-
   const result = inspectState.status === 'ready' ? inspectState.result : null;
   const items = result?.items ?? [];
-  const selected = useMemo(() => items.filter((v) => selectedIds.includes(v.id)), [items, selectedIds]);
-  const allSelected = items.length > 0 && selected.length === items.length;
+  const selected = items.filter((v) => selectedIds.includes(v.id));
   const languageChoices = [...PRESET_LANGUAGES, ...extraLanguages.filter((l) => !PRESET_LANGUAGES.includes(l))];
 
   const canSubmit =
     result !== null && selected.length > 0 && formats.length > 0 && (anyLanguage || languages.length > 0) && !submitting;
 
-  const toggleVideo = (id: string) =>
-    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  const toggleAll = () => setSelectedIds(allSelected ? [] : items.map((v) => v.id));
   const toggleLanguage = (code: string) =>
     setLanguages((prev) => (prev.includes(code) ? prev.filter((l) => l !== code) : [...prev, code]));
   const toggleFormat = (format: string) =>
@@ -187,58 +138,8 @@ export const TranscriptsScreen: React.FC<TranscriptsScreenProps> = ({ url, onUrl
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Videos */}
-        <div className="lg:col-span-7 tn-card overflow-hidden">
-          <div className="p-4 border-b border-[var(--border)] flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <ListVideo className="w-4 h-4 text-[var(--accent)]" />
-              <span className="text-sm font-semibold">Videos</span>
-              <span className="text-xs font-mono text-[var(--muted)]">
-                ({selected.length} of {items.length} ticked)
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={toggleAll}
-              disabled={items.length === 0}
-              className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] hover:text-[var(--accent)] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-            >
-              {allSelected ? (
-                <CheckSquare className="w-4 h-4 text-[var(--accent)]" />
-              ) : (
-                <Square className="w-4 h-4" />
-              )}
-              {allSelected ? 'Untick all' : 'Tick all'}
-            </button>
-          </div>
-          {items.length === 0 ? (
-            <p className="p-6 text-xs text-[var(--muted)]">The videos in the link will be listed here.</p>
-          ) : (
-            <ul className="max-h-[28rem] overflow-y-auto divide-y divide-[var(--border)]">
-              {items.map((video) => {
-                const checked = selectedIds.includes(video.id);
-                return (
-                  <li key={video.id}>
-                    <button
-                      type="button"
-                      onClick={() => toggleVideo(video.id)}
-                      className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-[var(--elevated)]/50 cursor-pointer"
-                    >
-                      {checked ? (
-                        <CheckSquare className="w-4 h-4 text-[var(--accent)] shrink-0" />
-                      ) : (
-                        <Square className="w-4 h-4 text-[var(--muted)] shrink-0" />
-                      )}
-                      <span className="w-8 shrink-0 text-xs font-mono text-[var(--muted)]">{video.index}</span>
-                      <span className="flex-1 min-w-0 text-xs sm:text-sm truncate">{video.title}</span>
-                      {video.hasCaptions === false && <StatusBadge tone="neutral">no captions</StatusBadge>}
-                      <span className="shrink-0 text-xs font-mono text-[var(--muted)]">{video.duration}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+        <div className="lg:col-span-7">
+          <VideoPicker items={items} selectedIds={selectedIds} onChange={setSelectedIds} />
         </div>
 
         {/* Options */}
