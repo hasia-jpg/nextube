@@ -13,7 +13,7 @@ The browser only ever talks to the Vercel address. A rewrite in `vercel.json` fo
 
 1. **Results are delivered, then deleted.** Finished downloads appear in the Queue screen's Files panel with a download link for each file and one for everything as a ZIP. Links work for 10 minutes and the panel renews them. Each visitor's files are kept apart (see "Files" in `BACKEND.md`) and are deleted 24 hours after the job finishes, or sooner when the disk is full.
 2. **There are no accounts, by design.** The app is open to everyone. Each browser gets an anonymous id and sees only its own jobs and files. Limits keep one visitor from using up the server: 3 unfinished downloads each, 100 videos, 1 GiB per file and 2 GiB per job, 3 GiB of stored files each and 20 GiB overall, and per address 30 link lookups and 10 new jobs a minute. This is damage limitation, not authentication: anyone can still use your bandwidth up to those limits. The per-address limits also need `NEXTUBE_TRUST_FORWARDED_FOR=true` behind Vercel (below), or every visitor counts as one address.
-3. **YouTube often blocks cloud servers.** Requests from data-centre addresses commonly fail with "not a bot" or HTTP 429. The cookies upload and per-job proxy are not built yet. A deployment may work for a while and then stop. Your own computer rarely has this problem.
+3. **YouTube often blocks cloud servers.** Requests from data-centre addresses commonly fail with "not a bot" or HTTP 429. The cookies upload (Settings) helps with age-restricted and some blocked videos, but a per-job proxy is not built yet. A deployment may work for a while and then stop. Your own computer rarely has this problem.
 4. **Jobs live in memory, by design** (see "Decisions" in `BACKEND.md`). After a restart or deploy the queue is empty, downloads in progress stop, and earlier results can no longer be reached. Run one backend instance only; two would each have their own queue.
 5. **A persistent volume is not needed.** Files are only useful for 24 hours and cannot be reached after a restart anyway. If you do mount a volume, the clean-up still removes leftovers 15 minutes after a restart and keeps the total within the limits above. Make sure the disk is larger than `NEXTUBE_MAX_TOTAL_BYTES`, or it can fill before the cap is reached.
 6. **You are the host of what people download.** An open service that fetches YouTube videos for strangers raises questions about YouTube's terms and about copyright, and the files sit on your disk, even if only for a day. I am not a lawyer; check the rules that apply to you before you publish the address.
@@ -24,9 +24,19 @@ Build and try the container on your own computer first (needs Docker):
 
 ```bash
 docker build -t nextube-server server
-docker run --rm -p 8080:8080 nextube-server
+docker run --rm --init -p 8080:8080 nextube-server
 curl http://localhost:8080/api/system/status
 ```
+
+Or with Docker Compose from the repository root, which also sets the usual variables (put `NEXTUBE_DOWNLOAD_SECRET=...` in a `.env` file next to `docker-compose.yml`):
+
+```bash
+docker compose up --build
+```
+
+`bash scripts/smoke-container.sh nextube-server` does the whole check for you: it starts the image, waits until it is healthy, and fails if yt-dlp, ffmpeg or Deno is not ready, if the API does not answer in its documented shape, or if the cookies endpoint is missing. The CI job runs the same script. Use `--init` (or `init: true` in Compose) so child processes of yt-dlp and ffmpeg are always reaped.
+
+To pin yt-dlp (for example to go back after a bad release), build with `docker build --build-arg YTDLP_VERSION=2026.01.01 -t nextube-server server`; the default is the newest release.
 
 The status should show `ytDlpReady`, `ffmpegReady` and `denoReady` as true (yt-dlp needs Deno for YouTube; the Docker image must install it). Then deploy the same image to any container host (Fly.io, Railway, Render, a VPS). Give it:
 
@@ -91,6 +101,17 @@ The site is marked `noindex` (`.figma/make/site.json`), so search engines are to
 9. Convert. Finish any download that holds a video (one short video is enough), open Convert, choose that job, tick the file and convert it to MP3. The new job should show progress moving, and its files should hold `<name>.mp3` that plays and has the right length. Then convert the same video to MP4 (balanced) and WebM (expect it to be slow: that is VP9), and try a video that has no sound to MP3 to see the "has no sound to extract" message. Check that cancelling a running conversion leaves no half-written file.
 
 Vercel proxies the live event stream as long as the backend keeps sending data at least every 120 seconds. The server sends a ping every 15 seconds, so this should hold, but it is worth watching in step 3.
+
+## Continuous checks (GitHub Actions)
+
+Two workflows are in `.github/workflows/` and work as soon as the repository is on GitHub:
+
+| Workflow | When | What it does |
+|---|---|---|
+| `ci.yml` | every push to the main branch and every pull request | Backend: `mvn verify` on Java 21. Frontend: `pnpm install --frozen-lockfile`, `pnpm check:lib`, `pnpm build` on Node 22. Container: builds the image and runs `scripts/smoke-container.sh` |
+| `ytdlp-weekly.yml` | Mondays, and by hand | Rebuilds the image with the newest yt-dlp and Deno (no cache), runs the container smoke test, then `scripts/smoke-ytdlp.sh`, which reads one public video. If YouTube refuses the GitHub runner (common) it is a warning, not a failure; any other error fails the run |
+
+A red weekly run means "look at yt-dlp": check its release notes, redeploy a rebuilt image, or pin an older version with `YTDLP_VERSION`. These checks do not replace the real checks in section 4, which need real YouTube traffic from your own network.
 
 ## If the live progress stalls on Vercel
 

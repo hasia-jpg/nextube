@@ -131,4 +131,4 @@ Each job has a folder named by a hash of the session id, so the session id (whic
 - **Environments:** local (backend with `mvn spring-boot:run`, frontend with `pnpm dev`) and one production container behind the Vercel rewrite.
 - **Services:** the web app and one API container. No database, cache or object storage.
 - **Scaling:** vertical only (more CPU and disk). Horizontal scaling would first need a shared job store, which is a design change.
-- **CI/CD:** not set up yet. The plan is `mvn verify` and `pnpm check:lib` on every push, and a weekly run against the newest yt-dlp.
+- **CI/CD:** GitHub Actions (`.github/workflows/`): `mvn verify`, `pnpm check:lib`, `pnpm build` and a container smoke test (`scripts/smoke-container.sh`) on every push, and a weekly rebuild against the newest yt-dlp with a live read of one public video (`ytdlp-weekly.yml`). Deployment itself is manual: build the image, run it on a container host, point the Vercel rewrite at it.

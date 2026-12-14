@@ -12,7 +12,11 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # yt-dlp: the release file is a Python script. YouTube changes often, so rebuild the image to update it.
-RUN curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
+# Build with --build-arg YTDLP_VERSION=2026.01.01 to pin a version (for example to roll back a bad release).
+ARG YTDLP_VERSION=latest
+RUN if [ "$YTDLP_VERSION" = "latest" ]; then url=https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp; \
+    else url="https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/yt-dlp"; fi \
+ && curl -fsSL "$url" -o /usr/local/bin/yt-dlp \
  && chmod a+rx /usr/local/bin/yt-dlp
 
 # Deno: yt-dlp needs a JavaScript runtime to read YouTube.
@@ -21,6 +25,9 @@ RUN curl -fsSL "https://github.com/denoland/deno/releases/latest/download/deno-$
  && rm /tmp/deno.zip \
  && chmod a+rx /usr/local/bin/deno
 
+# Fail the build now, not at the first download, if a tool did not install.
+RUN yt-dlp --version && ffmpeg -version | head -n 1 && deno --version | head -n 1
+
 RUN useradd --system --create-home --uid 10001 nextube \
  && mkdir -p /data \
  && chown nextube /data
@@ -28,7 +35,9 @@ USER nextube
 WORKDIR /app
 COPY --from=build /build/target/*.jar app.jar
 
-# Downloads and the already-downloaded lists live in /data: mount a volume there or they are lost on restart.
+# Finished files, and each visitor's cookies.txt while it is kept, live in /data. Nothing there needs to survive a
+# restart (jobs live in memory, so old results cannot be reached anyway); a volume only keeps the disk usage
+# visible to the host. Run the container with --init so stray child processes are reaped.
 # A UTF-8 locale is required: video titles contain emoji and non-Latin text, and Java names files by the locale.
 ENV NEXTUBE_DATA_DIR=/data \
     LANG=C.UTF-8 \

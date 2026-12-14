@@ -1,0 +1,21 @@
+# Run the backend on your own computer:   docker compose up --build
+# Then run the frontend with `pnpm dev` (it proxies /api to http://127.0.0.1:8080).
+# For a real deployment see docs/DEPLOYMENT.md; this file is for trying things out.
+services:
+  backend:
+    build: ./server
+    init: true                      # reaps yt-dlp and ffmpeg child processes
+    ports:
+      - "8080:8080"
+    environment:
+      # Signs the download links. Set your own (16+ characters) in a .env file next to this one:
+      #   NEXTUBE_DOWNLOAD_SECRET=change-me-to-a-long-random-string
+      NEXTUBE_DOWNLOAD_SECRET: ${NEXTUBE_DOWNLOAD_SECRET:-}
+      # Only true behind a proxy that sets X-Forwarded-For (Vercel does). Leave false when you call it directly.
+      NEXTUBE_TRUST_FORWARDED_FOR: ${NEXTUBE_TRUST_FORWARDED_FOR:-false}
+    volumes:
+      - nextube-data:/data
+    restart: unless-stopped
+
+volumes:
+  nextube-data:

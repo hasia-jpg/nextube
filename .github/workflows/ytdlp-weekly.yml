@@ -1,0 +1,25 @@
+name: yt-dlp weekly check
+
+# YouTube changes often and yt-dlp releases fix it. This builds the image with the newest yt-dlp and Deno
+# every Monday and checks that the tools start and can read one public video. A failure means "look at
+# yt-dlp", not "the code is broken".
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image with the newest yt-dlp (no cache)
+        run: docker build --no-cache -t nextube-server server
+      - name: Tools start
+        run: bash scripts/smoke-container.sh nextube-server
+      - name: yt-dlp can read a public video
+        run: |
+          docker run --rm --entrypoint bash -v "$PWD/scripts:/smoke:ro" nextube-server /smoke/smoke-ytdlp.sh
