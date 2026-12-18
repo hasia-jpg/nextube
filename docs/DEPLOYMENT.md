@@ -12,7 +12,7 @@ The browser only ever talks to the Vercel address. A rewrite in `vercel.json` fo
 ## Read this first: what a public deployment can and cannot do
 
 1. **Results are delivered, then deleted.** Finished downloads appear in the Queue screen's Files panel with a download link for each file and one for everything as a ZIP. Links work for 10 minutes and the panel renews them. Each visitor's files are kept apart (see "Files" in `BACKEND.md`) and are deleted 24 hours after the job finishes, or sooner when the disk is full.
-2. **There are no accounts, by design.** The app is open to everyone. Each browser gets an anonymous id and sees only its own jobs and files. Limits keep one visitor from using up the server: 3 unfinished downloads each, 100 videos, 1 GiB per file and 2 GiB per job, 3 GiB of stored files each and 20 GiB overall, and per address 30 link lookups and 10 new jobs a minute. This is damage limitation, not authentication: anyone can still use your bandwidth up to those limits. The per-address limits also need `NEXTUBE_TRUST_FORWARDED_FOR=true` behind Vercel (below), or every visitor counts as one address.
+2. **There are no accounts, by design.** Unless you set an access code (below), the app is open to everyone. Each browser gets an anonymous id and sees only its own jobs and files. Limits keep one visitor from using up the server: 3 unfinished downloads each, 100 videos, 1 GiB per file and 2 GiB per job, 3 GiB of stored files each and 20 GiB overall, and per address 30 link lookups and 10 new jobs a minute. This is damage limitation, not authentication: anyone can still use your bandwidth up to those limits. The per-address limits also need `NEXTUBE_TRUST_FORWARDED_FOR=true` behind Vercel (below), or every visitor counts as one address.
 3. **YouTube often blocks cloud servers.** Requests from data-centre addresses commonly fail with "not a bot" or HTTP 429. The cookies upload (Settings) helps with age-restricted and some blocked videos, but a per-job proxy is not built yet. A deployment may work for a while and then stop. Your own computer rarely has this problem.
 4. **Jobs live in memory, by design** (see "Decisions" in `BACKEND.md`). After a restart or deploy the queue is empty, downloads in progress stop, and earlier results can no longer be reached. Run one backend instance only; two would each have their own queue.
 5. **A persistent volume is not needed.** Files are only useful for 24 hours and cannot be reached after a restart anyway. If you do mount a volume, the clean-up still removes leftovers 15 minutes after a restart and keeps the total within the limits above. Make sure the disk is larger than `NEXTUBE_MAX_TOTAL_BYTES`, or it can fill before the cap is reached.
@@ -35,6 +35,8 @@ docker compose up --build
 ```
 
 `bash scripts/smoke-container.sh nextube-server` does the whole check for you: it starts the image, waits until it is healthy, and fails if yt-dlp, ffmpeg or Deno is not ready, if the API does not answer in its documented shape, or if the cookies endpoint is missing. The CI job runs the same script. Use `--init` (or `init: true` in Compose) so child processes of yt-dlp and ffmpeg are always reaped.
+
+If the build stops at a `curl` step with **exit code 92** (or 35, 56), the download from GitHub was cut off by your network (Docker Desktop, a VPN or a proxy). The Dockerfile already retries over HTTP/1.1; if it still fails, turn the VPN off, run `docker build` again (earlier layers are cached), or build on another network. Exit code 6 or 7 means GitHub cannot be reached at all.
 
 To pin yt-dlp (for example to go back after a bad release), build with `docker build --build-arg YTDLP_VERSION=2026.01.01 -t nextube-server server`; the default is the newest release.
 
@@ -61,6 +63,7 @@ The image is built from `server/Dockerfile`. It installs yt-dlp and Deno as the 
 | `NEXTUBE_MAX_FILE_SIZE_BYTES` | 1073741824 (1 GiB) | One file |
 | `NEXTUBE_MAX_DURATION_SECONDS` | 14400 (4 h) | One video; live streams are skipped |
 | `NEXTUBE_MAX_JOB_BYTES` | 2147483648 (2 GiB) | Everything one job writes |
+| `NEXTUBE_ACCESS_CODE` | empty (open) | Closes the site: every API call needs this code, and the page asks for it first. See "Closing the site" below |
 | `NEXTUBE_TRUST_FORWARDED_FOR` | `false` | Set to `true` when the backend sits behind Vercel or another proxy you control, so the per-address limits count each visitor instead of the proxy. Never set it if clients can reach the backend directly: they could send any address and slip past the limit |
 
 ## 2. Point Vercel at the backend
@@ -112,6 +115,18 @@ Two workflows are in `.github/workflows/` and work as soon as the repository is 
 | `ytdlp-weekly.yml` | Mondays, and by hand | Rebuilds the image with the newest yt-dlp and Deno (no cache), runs the container smoke test, then `scripts/smoke-ytdlp.sh`, which reads one public video. If YouTube refuses the GitHub runner (common) it is a warning, not a failure; any other error fails the run |
 
 A red weekly run means "look at yt-dlp": check its release notes, redeploy a rebuilt image, or pin an older version with `YTDLP_VERSION`. These checks do not replace the real checks in section 4, which need real YouTube traffic from your own network.
+
+## Closing the site (access code)
+
+By default anyone who finds the address can use the site and spend your bandwidth, disk and YouTube goodwill. If you only want some people (friends, a class, a team) to use it, set `NEXTUBE_ACCESS_CODE` on the backend to a long random value (20 or more characters) and give that value to those people. Nothing else changes: still no accounts, and each person still sees only their own jobs.
+
+- **What happens:** the page asks for the code before anything else and remembers it in that browser. Every API call carries it in the `X-Nextube-Access` header. The live progress stream cannot send headers, so for that one address the code travels in the URL (`?access=`); this means it can show up in the logs of a proxy in front of the server, so treat the code as a password you can change, not a secret that must never leak.
+- **What is not covered:** `/api/files/...` download links (each is signed and expires after 10 minutes, and a browser cannot add a header to a link), `/api/access` (the page asks it whether a code is needed) and `/actuator/health`.
+- **Wrong guesses:** a wrong code counts against the visitor's address, and after 10 wrong codes in a minute (`nextube.limits.access-failures-per-minute`) that address gets "too many requests". For this to work the server must see each visitor's real address: see `NEXTUBE_TRUST_FORWARDED_FOR` above.
+- **Changing it:** set a new value and restart. Everyone is asked for the new code on their next call; their jobs are not affected.
+- **Check it:** `bash scripts/smoke-container.sh nextube-server` starts a second copy with a code and checks that a call without it gets `401 access_required`, with it works, and `/api/access` reports `granted` correctly.
+
+This is a shared password, not a login: it keeps strangers out, but anyone you give it to can pass it on.
 
 ## If the live progress stalls on Vercel
 

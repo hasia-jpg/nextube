@@ -44,10 +44,11 @@ public class JobsConfig {
                     // yt-dlp rewrites the cookie file it is given, so the job gets its own copy, and the
                     // copy is removed when the run ends, whatever the outcome
                     Path copy = jobDir.resolve("cookies.txt");
-                    boolean useCookies = cookies.copyTo(job.owner(), copy);
+                    // convert jobs never talk to YouTube, so they get no cookies (and no misleading log line)
+                    boolean useCookies = job.convert() == null && cookies.copyTo(job.owner(), copy);
                     try {
                         if (useCookies) {
-                            ctx.log("[nextube] Using your uploaded cookies for this download.");
+                            ctx.log("[nextube] Using your uploaded cookies for this job.");
                         }
                         Path cookieFile = useCookies ? copy : null;
                         if (job.transcript() != null) {

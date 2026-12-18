@@ -50,7 +50,7 @@ class ConvertTest {
     // ---- ffmpeg arguments ------------------------------------------------------------------------------
 
     private static final String[] HEAD = {"ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "info",
-            "-progress", "pipe:1", "-nostats", "-i", "/in/a.mp4", "-sn", "-dn"};
+            "-progress", "pipe:1", "-nostats", "-i", Path.of("/in/a.mp4").toString(), "-sn", "-dn"};
 
     private static List<String> expected(String... tail) {
         List<String> all = new ArrayList<>(List.of(HEAD));
@@ -61,15 +61,15 @@ class ConvertTest {
     @Test
     void ffmpegArgumentsPerFormat() {
         Path in = Path.of("/in/a.mp4");
-        assertEquals(expected("-vn", "-c:a", "libmp3lame", "-b:a", "192k", "/out/a.mp3"),
+        assertEquals(expected("-vn", "-c:a", "libmp3lame", "-b:a", "192k", Path.of("/out/a.mp3").toString()),
                 FfmpegArgs.build("ffmpeg", ConvertOptions.of("mp3", 192, null), in, Path.of("/out/a.mp3")));
-        assertEquals(expected("-vn", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "/out/a.m4a"),
+        assertEquals(expected("-vn", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", Path.of("/out/a.m4a").toString()),
                 FfmpegArgs.build("ffmpeg", ConvertOptions.of("m4a", 256, null), in, Path.of("/out/a.m4a")));
         assertEquals(expected("-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "medium", "-crf", "20",
-                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "/out/a.mp4"),
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", Path.of("/out/a.mp4").toString()),
                 FfmpegArgs.build("ffmpeg", ConvertOptions.of("mp4", null, "high"), in, Path.of("/out/a.mp4")));
         assertEquals(expected("-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "38",
-                        "-row-mt", "1", "-c:a", "libopus", "-b:a", "128k", "/out/a.webm"),
+                        "-row-mt", "1", "-c:a", "libopus", "-b:a", "128k", Path.of("/out/a.webm").toString()),
                 FfmpegArgs.build("ffmpeg", ConvertOptions.of("webm", 128, "compact"), in, Path.of("/out/a.webm")));
     }
 
@@ -77,8 +77,8 @@ class ConvertTest {
     void inputAndOutputComeAfterTheirFlagsSoTheyAreNeverOptions() {
         List<String> cmd = FfmpegArgs.build("ffmpeg", ConvertOptions.defaults(), Path.of("/in/-weird name.mp4"),
                 Path.of("/out/-weird name.mp3"));
-        assertEquals("/in/-weird name.mp4", cmd.get(cmd.indexOf("-i") + 1));
-        assertEquals("/out/-weird name.mp3", cmd.get(cmd.size() - 1));
+        assertEquals(Path.of("/in/-weird name.mp4").toString(), cmd.get(cmd.indexOf("-i") + 1));
+        assertEquals(Path.of("/out/-weird name.mp3").toString(), cmd.get(cmd.size() - 1));
     }
 
     // ---- progress --------------------------------------------------------------------------------------

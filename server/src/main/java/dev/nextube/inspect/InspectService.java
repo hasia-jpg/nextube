@@ -32,7 +32,7 @@ public class InspectService {
     public InspectResponse inspect(String rawUrl, boolean includeShorts, boolean includeLive) {
         YoutubeUrl url = YoutubeUrls.classify(rawUrl)
                 .orElseThrow(() -> new NextubeException(ReasonCode.INVALID_URL));
-        Set<String> archived = Set.of(); // filled from the database once downloads are persisted
+        Set<String> archived = Set.of(); // there is no database, so nothing is marked "already downloaded" in the preview
 
         if (url.kind() == YoutubeUrl.Kind.VIDEO) {
             Map<String, Object> data = parse(ytDlp.dumpJson(url.url(), false, null, true));

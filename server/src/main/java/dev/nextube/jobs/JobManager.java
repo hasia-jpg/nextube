@@ -37,7 +37,7 @@ import java.util.function.LongSupplier;
 /**
  * In-memory job queue and state machine (port of the Python {@code JobManager}): queued, running, paused,
  * completed, failed, cancelled; pause, resume, cancel, retry; live events; a limit on how many jobs run at
- * once. State is lost on restart; the PostgreSQL job table replaces the map later.
+ * once. Jobs live only in this map, so a restart loses them: there is no database, on purpose.
  *
  * <p>There are no accounts. Each job belongs to an anonymous owner id (see {@code SessionId}); every
  * method takes the caller's id, and a job that belongs to someone else is reported as not found. The

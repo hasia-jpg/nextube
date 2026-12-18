@@ -1,5 +1,7 @@
 # Nextube: Backend status
 
+> For a guided tour of how the Java code works (classes, threads, locking, security, quirks), read [JAVA_DEEP_DIVE.md](JAVA_DEEP_DIVE.md).
+
 Version 0.2 · The backend is Java 21 with Spring Boot, in `server/` (see `server/README.md` to run it). A Python prototype of the download service is kept in `reference/python-server/` as the behavioural reference while features are ported; do not extend it.
 
 ## Decisions
@@ -65,6 +67,10 @@ Package `dev.nextube.transcripts`, no Spring and no processes, so it is fully un
 - **When it ends:** at least one transcript made means the job completes (the `index.csv` lists the rest); none made means it fails. A block fails it with the rate-limit advice. Any other outcome fails with "No transcripts could be made: 2 no transcript, 1 unavailable." and advice that points at `index.csv`.
 - **Not done:** the proxy setting and a transcript viewer in the browser (read the files from the Queue instead); resume continues from the start of the job but finished videos are `cached`.
 - **Not tried with real YouTube.** The parser, language choice and runner have only met scripted yt-dlp output and hand-written samples. Run a real job (check 7 in `DEPLOYMENT.md`) before trusting rolling-caption handling.
+
+## Access code (optional)
+
+`AccessCode` (core, constant-time comparison of SHA-256 hashes), `AccessGate`, `AccessGateConfig` (a handler interceptor on `/api/**`) and `AccessController` (`GET /api/access` returns `{required, granted}`). When `nextube.access-code` is set, every API call needs the code in `X-Nextube-Access`; exempt: `OPTIONS`, `/api/access`, `/api/files/**` (signed links) and anything outside `/api` (the actuator). The event stream (`/api/jobs/<id>/events`) also accepts `?access=` because an `EventSource` cannot set headers. A refused call is `401 access_required` in the usual error shape (an interceptor, not a servlet filter, so CORS headers are on it and the normal error handler writes it). A *wrong* code (not a missing one) counts against the sender's address; past `access-failures-per-minute` the answer is `429 rate_limited`. The frontend keeps the code in `localStorage` (`access.ts`), sends it on every call, and shows `AccessGate` when the server says a code is needed or refuses the saved one.
 
 ## Convert (built end to end; not yet tried with real media)
 

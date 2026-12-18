@@ -11,16 +11,20 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 ffmpeg curl unzip ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
+# Downloads from GitHub. HTTP/1.1 and retries are on purpose: curl exit code 92 ("HTTP/2 stream not closed
+# cleanly") is common through Docker Desktop, VPNs and some proxies, and a retry usually gets through.
+ARG CURL_OPTS="-fsSL --http1.1 --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20"
+
 # yt-dlp: the release file is a Python script. YouTube changes often, so rebuild the image to update it.
 # Build with --build-arg YTDLP_VERSION=2026.01.01 to pin a version (for example to roll back a bad release).
 ARG YTDLP_VERSION=latest
 RUN if [ "$YTDLP_VERSION" = "latest" ]; then url=https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp; \
     else url="https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/yt-dlp"; fi \
- && curl -fsSL "$url" -o /usr/local/bin/yt-dlp \
+ && curl $CURL_OPTS "$url" -o /usr/local/bin/yt-dlp \
  && chmod a+rx /usr/local/bin/yt-dlp
 
 # Deno: yt-dlp needs a JavaScript runtime to read YouTube.
-RUN curl -fsSL "https://github.com/denoland/deno/releases/latest/download/deno-$(uname -m)-unknown-linux-gnu.zip" -o /tmp/deno.zip \
+RUN curl $CURL_OPTS "https://github.com/denoland/deno/releases/latest/download/deno-$(uname -m)-unknown-linux-gnu.zip" -o /tmp/deno.zip \
  && unzip -q /tmp/deno.zip -d /usr/local/bin \
  && rm /tmp/deno.zip \
  && chmod a+rx /usr/local/bin/deno
