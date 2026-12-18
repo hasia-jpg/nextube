@@ -13,6 +13,7 @@ services:
       NEXTUBE_DOWNLOAD_SECRET: ${NEXTUBE_DOWNLOAD_SECRET:-}
       # Only true behind a proxy that sets X-Forwarded-For (Vercel does). Leave false when you call it directly.
       NEXTUBE_TRUST_FORWARDED_FOR: ${NEXTUBE_TRUST_FORWARDED_FOR:-false}
+      NEXTUBE_PROXY: ${NEXTUBE_PROXY:-}
     volumes:
       - nextube-data:/data
     restart: unless-stopped

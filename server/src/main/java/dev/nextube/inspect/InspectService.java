@@ -8,6 +8,7 @@ import dev.nextube.core.ReasonCode;
 import dev.nextube.core.YoutubeUrl;
 import dev.nextube.core.YoutubeUrls;
 import dev.nextube.ytdlp.YtDlpClient;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -30,12 +31,17 @@ public class InspectService {
     }
 
     public InspectResponse inspect(String rawUrl, boolean includeShorts, boolean includeLive) {
+        return inspect(rawUrl, includeShorts, includeLive, null);
+    }
+
+    /** @param cookiesFile a private copy of the visitor's cookies for this call, or null */
+    public InspectResponse inspect(String rawUrl, boolean includeShorts, boolean includeLive, Path cookiesFile) {
         YoutubeUrl url = YoutubeUrls.classify(rawUrl)
                 .orElseThrow(() -> new NextubeException(ReasonCode.INVALID_URL));
         Set<String> archived = Set.of(); // there is no database, so nothing is marked "already downloaded" in the preview
 
         if (url.kind() == YoutubeUrl.Kind.VIDEO) {
-            Map<String, Object> data = parse(ytDlp.dumpJson(url.url(), false, null, true));
+            Map<String, Object> data = parse(ytDlp.dumpJson(url.url(), false, null, true, cookiesFile));
             return InspectBuilder.video(url, data, archived);
         }
 
@@ -46,7 +52,7 @@ public class InspectService {
         for (int i = 0; i < tabs.size(); i++) {
             ChannelTab tab = tabs.get(i);
             try {
-                Map<String, Object> data = parse(ytDlp.dumpJson(tab.url(), true, maxItems + 1, false));
+                Map<String, Object> data = parse(ytDlp.dumpJson(tab.url(), true, maxItems + 1, false, cookiesFile));
                 builder.addTab(tab.name(), data, i == 0);
             } catch (NextubeException e) {
                 if (i == 0) {

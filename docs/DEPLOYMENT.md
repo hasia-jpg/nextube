@@ -145,3 +145,13 @@ pnpm dev                              # frontend on :8443; the Vite proxy forwar
 ```
 
 `NEXTUBE_API_URL` changes where the Vite proxy sends `/api` (default `http://127.0.0.1:8080`).
+
+
+## Troubleshooting: "YouTube is temporarily blocking our requests"
+
+YouTube throttles addresses that make many requests quickly, and blocks many cloud hosts outright.
+
+- Wait 15 to 60 minutes; a rate limit lifts by itself. Playlists and channels now pause 3 to 8 seconds between videos.
+- Upload a `cookies.txt` in Settings (a secondary Google account is safer). Cookies are used for downloads, transcripts, code extraction **and the link preview**.
+- Set `NEXTUBE_PROXY` (for example `socks5://host:1080`) so every yt-dlp call leaves through another address. Restart the server after changing it.
+- Rebuild the image when yt-dlp publishes a fix; the weekly workflow tells you when one exists.

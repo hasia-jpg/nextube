@@ -57,6 +57,11 @@ public final class DownloadArgs {
         a.add("--continue");
         a.addAll(List.of("--retries", "10", "--fragment-retries", "10", "--concurrent-fragments", "2"));
         a.add("--no-abort-on-error");
+        if (!video) {
+            // Pause a few seconds between videos of a playlist or channel; hammering YouTube is what gets
+            // an address blocked.
+            a.addAll(List.of("--sleep-interval", "3", "--max-sleep-interval", "8"));
+        }
         a.add("--windows-filenames");
 
         if (audioOnly) {

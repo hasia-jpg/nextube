@@ -29,10 +29,13 @@ public class JobsConfig {
             DownloadLimits downloadLimits,
             @Value("${nextube.ytdlp.path:yt-dlp}") String ytDlpPath,
             @Value("${nextube.ffmpeg.path:ffmpeg}") String ffmpegPath,
+            @Value("${nextube.proxy:}") String proxySetting,
             @Value("${nextube.jobs.max-concurrent:2}") int maxConcurrent,
             @Value("${nextube.jobs.max-log-lines:500}") int maxLogLines,
             @Value("${nextube.jobs.max-active-per-owner:3}") int maxActivePerOwner,
             @Value("${nextube.jobs.max-active-total:100}") int maxActiveTotal) {
+        // Operator-level proxy for every yt-dlp call (NEXTUBE_PROXY), for hosts whose address YouTube blocks.
+        String proxy = proxySetting == null || proxySetting.isBlank() ? null : proxySetting.strip();
         StreamingProcess process = new StreamingProcess();
         DownloadRunner runner = new DownloadRunner(ytDlpPath, process, downloadLimits);
         JsonParser json = JsonParserFactory.getJsonParser();
@@ -52,13 +55,13 @@ public class JobsConfig {
                         }
                         Path cookieFile = useCookies ? copy : null;
                         if (job.transcript() != null) {
-                            transcripts.run(job.transcript(), ctx, jobDir, cookieFile, null).requireTranscripts();
+                            transcripts.run(job.transcript(), ctx, jobDir, cookieFile, proxy).requireTranscripts();
                         } else if (job.convert() != null) {
                             convertRunner.run(job.convert(), ctx, jobDir).requireConverted();
                         } else if (job.code() != null) {
-                            codeRunner.run(job.code(), ctx, jobDir, cookieFile, null).requireFiles();
+                            codeRunner.run(job.code(), ctx, jobDir, cookieFile, proxy).requireFiles();
                         } else {
-                            runner.run(job, ctx, jobDir, cookieFile, null);
+                            runner.run(job, ctx, jobDir, cookieFile, proxy);
                         }
                     } finally {
                         try {

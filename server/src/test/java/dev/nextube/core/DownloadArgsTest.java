@@ -115,6 +115,18 @@ class DownloadArgsTest {
     }
 
     @Test
+    void playlistsAndChannelsPauseBetweenVideosButASingleVideoDoesNot() {
+        for (Kind kind : List.of(Kind.PLAYLIST, Kind.CHANNEL)) {
+            List<String> a = build(DownloadOptions.defaults(), kind, "x");
+            assertEquals("3", valueOf(a, "--sleep-interval"), kind.toString());
+            assertEquals("8", valueOf(a, "--max-sleep-interval"), kind.toString());
+        }
+        List<String> single = build(DownloadOptions.defaults(), Kind.VIDEO, "x");
+        assertFalse(single.contains("--sleep-interval"));
+        assertFalse(single.contains("--max-sleep-interval"));
+    }
+
+    @Test
     void skipDownloadedOffAndExtras() {
         DownloadOptions o = new DownloadOptions(null, null, null, null, null, null, null, null, null,
                 false, null, null, null, null, null, null);

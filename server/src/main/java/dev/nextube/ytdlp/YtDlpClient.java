@@ -5,6 +5,7 @@ import dev.nextube.core.ReasonCode;
 import dev.nextube.core.YtDlpErrors;
 import dev.nextube.process.ProcessRunner;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,11 +23,14 @@ public class YtDlpClient {
 
     private final String executable;
     private final Duration timeout;
+    private final String proxy;
 
     public YtDlpClient(@Value("${nextube.ytdlp.path:yt-dlp}") String executable,
-                       @Value("${nextube.ytdlp.timeout-seconds:60}") long timeoutSeconds) {
+                       @Value("${nextube.ytdlp.timeout-seconds:60}") long timeoutSeconds,
+                       @Value("${nextube.proxy:}") String proxy) {
         this.executable = executable;
         this.timeout = Duration.ofSeconds(timeoutSeconds);
+        this.proxy = proxy == null ? "" : proxy.strip();
     }
 
     /**
@@ -38,6 +42,14 @@ public class YtDlpClient {
      * @param noPlaylist  treat a video link as only that video
      */
     public String dumpJson(String url, boolean flat, Integer playlistEnd, boolean noPlaylist) {
+        return dumpJson(url, flat, playlistEnd, noPlaylist, null);
+    }
+
+    /**
+     * Same, with the visitor's cookies for this one call ({@code cookiesFile} is a private copy, because
+     * yt-dlp rewrites the file it is given) and the operator's proxy when one is configured.
+     */
+    public String dumpJson(String url, boolean flat, Integer playlistEnd, boolean noPlaylist, Path cookiesFile) {
         List<String> command = new ArrayList<>(List.of(executable, "--dump-single-json", "--no-warnings",
                 "--socket-timeout", "20"));
         if (flat) {
@@ -49,6 +61,14 @@ public class YtDlpClient {
         }
         if (noPlaylist) {
             command.add("--no-playlist");
+        }
+        if (cookiesFile != null) {
+            command.add("--cookies");
+            command.add(cookiesFile.toString());
+        }
+        if (!proxy.isEmpty()) {
+            command.add("--proxy");
+            command.add(proxy);
         }
         command.add("--"); // everything after this is a URL, never an option
         command.add(url);
