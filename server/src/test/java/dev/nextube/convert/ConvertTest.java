@@ -270,6 +270,74 @@ class ConvertTest {
     }
 
     @Test
+    void aRetryKeepsTheFilesAlreadyConvertedInsteadOfMakingNumberedCopies() throws IOException {
+        Path src = Files.createTempDirectory("nextube-src");
+        Path a = source(src, "Lecture 1.mp4");
+        Path b = source(src, "Lecture 2.mp4");
+        Path c = source(src, "Lecture 3.mp4");
+        Path dir = newJobDir();
+        Ctx first = new Ctx();
+        FakeFfmpeg interrupted = new FakeFfmpeg();
+        // the visitor cancels while the second file is converting
+        interrupted.duringRun = () -> {
+            if (interrupted.commands.size() == 2) {
+                first.stop = true;
+            }
+        };
+        ConvertRunner.ConvertJob firstJob = job(ConvertOptions.defaults(), a, b, c);
+        assertThrows(JobInterruptedException.class, () -> new ConvertRunner("ffmpeg", interrupted).run(firstJob, first, dir));
+        assertTrue(Files.exists(dir.resolve("files/Lecture 1.mp3")));
+        assertFalse(Files.exists(dir.resolve("files/Lecture 2.mp3")), "the unfinished file was removed");
+
+        FakeFfmpeg second = new FakeFfmpeg();
+        Ctx ctx = new Ctx();
+        ConvertRunner.Summary s = new ConvertRunner("ffmpeg", second).run(job(ConvertOptions.defaults(), a, b, c), ctx, dir);
+
+        assertEquals(3, s.converted());
+        assertEquals(2, second.commands.size(), "only the two that were not finished are converted again");
+        try (var files = Files.list(dir.resolve("files"))) {
+            assertEquals(List.of("Lecture 1.mp3", "Lecture 2.mp3", "Lecture 3.mp3"),
+                    files.map(f -> f.getFileName().toString()).sorted().toList());
+        }
+        assertTrue(ctx.logs.stream().anyMatch(l -> l.contains("1/3 Lecture 1.mp4: already converted")), ctx.logs.toString());
+    }
+
+    @Test
+    void aRetryWithDifferentSettingsConvertsAgainAndAFileThatWasDeletedIsRedone() throws IOException {
+        Path src = Files.createTempDirectory("nextube-src");
+        Path a = source(src, "talk.mp4");
+        Path dir = newJobDir();
+        new ConvertRunner("ffmpeg", new FakeFfmpeg()).run(job(ConvertOptions.defaults(), a), new Ctx(), dir);
+
+        FakeFfmpeg other = new FakeFfmpeg();
+        new ConvertRunner("ffmpeg", other).run(
+                job(new ConvertOptions(ConvertFormat.MP3, 320, "balanced"), a), new Ctx(), dir);
+        assertEquals(1, other.commands.size(), "other settings are a different conversion");
+        assertTrue(Files.exists(dir.resolve("files/talk (2).mp3")));
+
+        Files.delete(dir.resolve("files/talk.mp3"));
+        FakeFfmpeg again = new FakeFfmpeg();
+        new ConvertRunner("ffmpeg", again).run(job(ConvertOptions.defaults(), a), new Ctx(), dir);
+        assertEquals(1, again.commands.size(), "its output is gone, so it is converted again");
+    }
+
+    @Test
+    void theNoteOfFinishedFilesIsKeptOutOfTheDownloadFolderAndSurvivesDamage() throws IOException {
+        Path src = Files.createTempDirectory("nextube-src");
+        Path a = source(src, "talk.mp4");
+        Path dir = newJobDir();
+        new ConvertRunner("ffmpeg", new FakeFfmpeg()).run(job(ConvertOptions.defaults(), a), new Ctx(), dir);
+        assertTrue(Files.exists(dir.resolve(ConvertRunner.DONE_FILE)));
+        assertFalse(Files.exists(dir.resolve("files").resolve(ConvertRunner.DONE_FILE)));
+
+        Files.writeString(dir.resolve(ConvertRunner.DONE_FILE), "garbage without a tab\n\t\nkey\t\n");
+        assertTrue(ConvertRunner.readDone(dir.resolve(ConvertRunner.DONE_FILE)).isEmpty());
+        FakeFfmpeg fake = new FakeFfmpeg();
+        assertEquals(1, new ConvertRunner("ffmpeg", fake).run(job(ConvertOptions.defaults(), a), new Ctx(), dir).converted());
+        assertEquals(1, fake.commands.size(), "a damaged note means convert again, never a crash");
+    }
+
+    @Test
     void aStopBeforeTheFirstFileRunsNothing() throws IOException {
         Path src = Files.createTempDirectory("nextube-src");
         Ctx ctx = new Ctx();

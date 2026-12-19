@@ -10,12 +10,19 @@ import dev.nextube.process.CommandExecutor;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.OptionalDouble;
 
 /**
@@ -29,6 +36,12 @@ import java.util.OptionalDouble;
 public final class ConvertRunner {
 
     private static final int KEPT_OUTPUT_LINES = 60;
+
+    /**
+     * Written next to {@code files/} (so it is never offered as a download): one line per finished file,
+     * {@code <key>TAB<output name>}. A retry of the same job reads it and does not convert those files again.
+     */
+    static final String DONE_FILE = "convert-done.txt";
 
     /**
      * @param source      the file to convert, an absolute path inside a job folder
@@ -76,6 +89,8 @@ public final class ConvertRunner {
         List<Input> inputs = job.inputs();
         List<String> problems = new ArrayList<>();
         int converted = 0;
+        Path doneFile = jobDir.resolve(DONE_FILE);
+        Map<String, String> done = readDone(doneFile);
 
         for (int i = 0; i < inputs.size(); i++) {
             Input input = inputs.get(i);
@@ -84,6 +99,13 @@ public final class ConvertRunner {
             }
             String label = (i + 1) + "/" + inputs.size() + " " + input.displayName();
             ctx.progress(Math.min(99.9, i * 100.0 / inputs.size()), "", "");
+            String key = doneKey(i, input, options);
+            String earlier = done.get(key);
+            if (earlier != null && isNonEmpty(filesDir.resolve(earlier))) {
+                converted++; // a retry: this file was finished before, so keep it instead of making "name (2)"
+                ctx.log("[convert] " + label + ": already converted (" + earlier + ")");
+                continue;
+            }
             if (!Files.isRegularFile(input.source())) {
                 problems.add(input.displayName() + ": the file is no longer available.");
                 ctx.log("[convert] " + label + ": the file is no longer available");
@@ -123,10 +145,51 @@ public final class ConvertRunner {
                 continue;
             }
             converted++;
+            recordDone(doneFile, key, output.getFileName().toString());
             ctx.log("[convert] " + label + " -> " + output.getFileName() + " (" + readableSize(output) + ")");
         }
         ctx.progress(99.9, "", "");
         return new Summary(converted, problems);
+    }
+
+    /** Which file, at which position, with which settings; hashed so it is one safe token. */
+    static String doneKey(int index, Input input, ConvertOptions options) {
+        String text = index + "\u0000" + input.source() + "\u0000" + options;
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is part of every Java runtime", e);
+        }
+    }
+
+    /** What an earlier run of this job finished; empty when there was none or the file cannot be read. */
+    static Map<String, String> readDone(Path doneFile) {
+        Map<String, String> done = new HashMap<>();
+        if (!Files.isRegularFile(doneFile)) {
+            return done;
+        }
+        try {
+            for (String line : Files.readAllLines(doneFile, StandardCharsets.UTF_8)) {
+                int tab = line.indexOf('\t');
+                if (tab > 0 && tab < line.length() - 1) {
+                    done.put(line.substring(0, tab), line.substring(tab + 1));
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            done.clear(); // unreadable: convert everything again rather than trust half a list
+        }
+        return done;
+    }
+
+    /** Notes a finished file. If it cannot be written the only cost is converting it again on a retry. */
+    private static void recordDone(Path doneFile, String key, String outputName) {
+        try {
+            Files.writeString(doneFile, key + "\t" + outputName + "\n", StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException e) {
+            // see above
+        }
     }
 
     /** A name in {@code filesDir} that is free: {@code Lecture.mp3}, then {@code Lecture (2).mp3}, and so on. */
