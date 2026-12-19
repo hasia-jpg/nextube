@@ -54,6 +54,17 @@ public final class RateLimiter {
         return true;
     }
 
+    /**
+     * True when the key has used up its allowance in the current window. Does not count anything, so it
+     * can be asked before deciding whether to spend an attempt.
+     */
+    public synchronized boolean isExhausted(String key) {
+        Window current = windows.get(key);
+        return current != null
+                && nanoClock.getAsLong() - current.startNanos() < windowNanos
+                && current.count() >= maxRequests;
+    }
+
     /** Number of keys currently tracked (for tests and metrics). */
     synchronized int trackedKeys() {
         return windows.size();

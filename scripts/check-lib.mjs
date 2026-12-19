@@ -5,7 +5,8 @@ import { buildDownloadOptions, speedLimitFromLabel } from '../node_modules/.cach
 import { buildTranscriptPayload, isLanguageCode } from '../node_modules/.cache/nextube-checks/lib/transcriptOptions.js';
 import { buildCodePayload } from '../node_modules/.cache/nextube-checks/lib/codeOptions.js';
 import { audioMegabytesPerMinute, buildConvertPayload, isAudioFormat, isMediaFile } from '../node_modules/.cache/nextube-checks/lib/convertOptions.js';
-import { inspect, jobAction, getCookiesStatus, uploadCookies, deleteCookies, MAX_COOKIES_BYTES, watchJob, listJobFiles, deleteJob, serverUrl, ApiError, API_BASE } from '../node_modules/.cache/nextube-checks/lib/api.js';
+import { inspect, jobAction, getCookiesStatus, uploadCookies, deleteCookies, MAX_COOKIES_BYTES, watchJob, listJobFiles, deleteJob, serverUrl, ApiError, API_BASE, getAccessStatus, checkAccessCode } from '../node_modules/.cache/nextube-checks/lib/api.js';
+import { getAccessCode, setAccessCode, clearAccessCode, ACCESS_HEADER, ACCESS_REQUIRED_EVENT } from '../node_modules/.cache/nextube-checks/lib/access.js';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
 const dto = (o = {}) => ({ id: 'a1', title: 'T', sourceType: 'Playlist', sourceUrl: 'u', formatLabel: 'f', progress: 37.56789,
@@ -254,6 +255,68 @@ assert.equal(timeLeft('nope', NOW), '');
   assert.ok(isAudioFormat('mp3') && isAudioFormat('m4a') && !isAudioFormat('mp4') && !isAudioFormat('x'));
   assert.equal(audioMegabytesPerMinute(192), 1.4);
   assert.equal(audioMegabytesPerMinute(320), 2.3);
+}
+
+// ---- access code ----
+{
+  const accessStore = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (accessStore.has(k) ? accessStore.get(k) : null),
+    setItem: (k, v) => void accessStore.set(k, v),
+    removeItem: (k) => void accessStore.delete(k),
+  };
+  assert.equal(getAccessCode(), null);
+
+  // no code held: no header is sent
+  let sentHeaders;
+  const answer = (body) => async (path, init) => { sentHeaders = init.headers; return { ok: true, status: 200, json: async () => body }; };
+  globalThis.fetch = answer({ required: false, granted: true });
+  assert.deepEqual(await getAccessStatus(), { required: false, granted: true });
+  assert.equal(ACCESS_HEADER in sentHeaders, false);
+
+  // a code is trimmed, saved, and sent with every request
+  setAccessCode('  s3cret ');
+  assert.equal(getAccessCode(), 's3cret');
+  assert.equal(accessStore.get('nextube.access'), 's3cret');
+  await getAccessStatus();
+  assert.equal(sentHeaders[ACCESS_HEADER], 's3cret');
+
+  // checking a typed code sends that one, and does not save it
+  await checkAccessCode(' other ');
+  assert.equal(sentHeaders[ACCESS_HEADER], 'other');
+  assert.equal(getAccessCode(), 's3cret');
+
+  // the live stream carries the code in its address
+  watchJob('a/b', () => {});
+  assert.match(streamUrl, /^\/api\/jobs\/a%2Fb\/events\?session=[A-Za-z0-9_-]{16,64}&access=s3cret$/);
+  setAccessCode('a b&c');
+  watchJob('x', () => {});
+  assert.match(streamUrl, /&access=a%20b%26c$/);               // special characters are escaped
+  setAccessCode('s3cret');
+
+  // the server refusing the code clears it and tells the page to show the gate
+  const fired = [];
+  globalThis.dispatchEvent = (e) => void fired.push(e.type);
+  globalThis.fetch = respond(401, { code: 'access_required', message: 'This site needs an access code.' });
+  await assert.rejects(inspect('x'), (e) => e instanceof ApiError && e.code === 'access_required' && e.status === 401);
+  assert.equal(getAccessCode(), null);
+  assert.equal(accessStore.has('nextube.access'), false);
+  assert.deepEqual(fired, [ACCESS_REQUIRED_EVENT]);
+
+  // a lockout is an ordinary error and does not clear a good code
+  setAccessCode('s3cret');
+  globalThis.fetch = respond(429, { code: 'rate_limited', message: 'Too many wrong access codes.' });
+  await assert.rejects(getAccessStatus(), (e) => e.code === 'rate_limited' && e.status === 429);
+  assert.equal(getAccessCode(), 's3cret');
+  assert.equal(fired.length, 1);
+
+  // blocked storage still works for the length of the page
+  globalThis.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); }, removeItem: () => { throw new Error('blocked'); } };
+  setAccessCode('mem');
+  assert.equal(getAccessCode(), 'mem');
+  clearAccessCode();
+  assert.equal(getAccessCode(), null);
+  delete globalThis.dispatchEvent;
 }
 
 console.log('ALL CHECKS PASSED');

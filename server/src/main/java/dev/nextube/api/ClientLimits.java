@@ -48,6 +48,11 @@ public class ClientLimits {
         check(createLimiter, request);
     }
 
+    /** The address this request counts against (see the class comment on proxies). */
+    public String addressOf(HttpServletRequest request) {
+        return clientAddress(request.getRemoteAddr(), request.getHeader("X-Forwarded-For"), trustForwardedFor);
+    }
+
     private void check(RateLimiter limiter, HttpServletRequest request) {
         String address = clientAddress(request.getRemoteAddr(), request.getHeader("X-Forwarded-For"),
                 trustForwardedFor);

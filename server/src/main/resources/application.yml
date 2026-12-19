@@ -40,6 +40,7 @@ nextube:
   limits:
     inspect-per-minute: 30
     jobs-per-minute: 10
+    access-failures-per-minute: 10     # wrong access codes per address before it is locked out for the minute
     # What one download job may fetch (0 = no limit). yt-dlp stops at the item and size caps; the server
     # stops a job whose folder grows past max-job-bytes. Live streams are skipped when a duration is set.
     max-items-per-job: ${NEXTUBE_MAX_ITEMS_PER_JOB:100}
@@ -49,6 +50,9 @@ nextube:
     # Behind Vercel or another proxy you control, set NEXTUBE_TRUST_FORWARDED_FOR=true so the limits
     # count each visitor, not the proxy. Never enable it when clients can reach the server directly.
     trust-forwarded-for: ${NEXTUBE_TRUST_FORWARDED_FOR:false}
+  # Optional shared access code. Empty = the site is open to everyone. When set, every /api call needs it
+  # (header X-Nextube-Access) except /api/access and the signed /api/files links.
+  access-code: ${NEXTUBE_ACCESS_CODE:}
   # Optional proxy for every yt-dlp call, e.g. http://user:pass@host:port or socks5://host:1080.
   # Use it when YouTube blocks the server's address (common on cloud hosts). Empty = no proxy.
   proxy: ${NEXTUBE_PROXY:}

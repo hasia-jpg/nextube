@@ -14,6 +14,7 @@ services:
       # Only true behind a proxy that sets X-Forwarded-For (Vercel does). Leave false when you call it directly.
       NEXTUBE_TRUST_FORWARDED_FOR: ${NEXTUBE_TRUST_FORWARDED_FOR:-false}
       NEXTUBE_PROXY: ${NEXTUBE_PROXY:-}
+      NEXTUBE_ACCESS_CODE: ${NEXTUBE_ACCESS_CODE:-}
     volumes:
       - nextube-data:/data
     restart: unless-stopped

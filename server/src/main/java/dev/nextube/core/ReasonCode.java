@@ -9,6 +9,8 @@ public enum ReasonCode {
             "That file is not a cookies.txt in Netscape format with YouTube or Google cookies."),
     SESSION_REQUIRED("session_required", 400,
             "This request needs a valid session id. Reload the page and try again."),
+    ACCESS_REQUIRED("access_required", 401,
+            "This site needs an access code. Enter it to continue."),
     RATE_LIMITED("rate_limited", 429, "Too many requests. Please wait a moment and try again."),
     LIMIT_REACHED("limit_reached", 429, "Download limit reached. Please try again later."),
     LINK_EXPIRED("link_expired", 410,

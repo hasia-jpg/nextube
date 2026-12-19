@@ -62,4 +62,20 @@ class RateLimiterTest {
     void theLimitMustBePositive() {
         assertThrows(IllegalArgumentException.class, () -> new RateLimiter(0, Duration.ofMinutes(1)));
     }
+
+    @Test
+    void isExhaustedLooksWithoutCountingAndClearsWhenTheWindowEnds() {
+        long[] now = {0};
+        RateLimiter limiter = new RateLimiter(2, Duration.ofMinutes(1), () -> now[0]);
+        assertFalse(limiter.isExhausted("a"), "unknown key");
+        assertTrue(limiter.tryAcquire("a"));
+        assertFalse(limiter.isExhausted("a"), "one of two used");
+        assertFalse(limiter.isExhausted("a"), "asking again must not use an attempt");
+        assertTrue(limiter.tryAcquire("a"));
+        assertTrue(limiter.isExhausted("a"), "both used");
+        assertFalse(limiter.isExhausted("b"), "other keys are independent");
+        now[0] = 61 * SECOND;
+        assertFalse(limiter.isExhausted("a"), "a new window starts");
+        assertTrue(limiter.tryAcquire("a"));
+    }
 }

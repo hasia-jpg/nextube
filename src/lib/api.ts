@@ -3,6 +3,7 @@ import type { JobDto, JobFilesDto, JobStreamEvent } from './jobs';
 // The .js ending is deliberate: Vite and TypeScript resolve it to session.ts, and the Node check script
 // (pnpm check:lib) runs the compiled output, which needs the ending.
 import { getSessionId, SESSION_HEADER } from './session.js';
+import { ACCESS_HEADER, clearAccessCode, getAccessCode, notifyAccessRequired } from './access.js';
 
 /**
  * A failed API call. `code` is the server's machine-readable reason ("private", "invalid_url",
@@ -33,12 +34,14 @@ const UNREACHABLE = "Can't reach the NexTube server. Check that it is running on
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
+  const accessCode = getAccessCode();
   try {
     response = await fetch(API_BASE + path, {
       ...init,
       headers: {
         'Content-Type': 'application/json',
         [SESSION_HEADER]: getSessionId(),
+        ...(accessCode ? { [ACCESS_HEADER]: accessCode } : {}),
         ...init?.headers,
       },
     });
@@ -52,6 +55,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       body = await response.json();
     } catch {
       // not JSON: the dev proxy answers like this when the server is down
+    }
+    if (body?.code === 'access_required') {
+      // the site is closed and the code is missing or no longer right: forget it and show the gate
+      clearAccessCode();
+      notifyAccessRequired();
     }
     if (typeof body?.code === 'string') {
       const message = typeof body.message === 'string' ? body.message : `Request failed (${response.status})`;
@@ -149,13 +157,28 @@ export interface SystemStatus {
   denoVersion: string | null;
 }
 
+/** Whether the site needs an access code, and whether the one this browser holds is accepted. */
+export interface AccessStatus {
+  required: boolean;
+  granted: boolean;
+}
+
+export function getAccessStatus(): Promise<AccessStatus> {
+  return request<AccessStatus>('/api/access');
+}
+
+/** Asks the server whether this code is accepted, without saving it. */
+export function checkAccessCode(code: string): Promise<AccessStatus> {
+  return request<AccessStatus>('/api/access', { headers: { [ACCESS_HEADER]: code.trim() } });
+}
+
 export function getSystemStatus(): Promise<SystemStatus> {
   return request<SystemStatus>('/api/system/status');
 }
 
 /**
- * Follows one job live. Browsers cannot set headers on an EventSource, so the session id travels in the
- * URL here. The first event is a snapshot, so a dropped connection that the browser
+ * Follows one job live. Browsers cannot set headers on an EventSource, so the session id (and the access
+ * code, when the site has one) travel in the URL here. The first event is a snapshot, so a dropped connection that the browser
  * re-opens simply starts from a fresh snapshot. The server ends the stream when the job completes,
  * fails or is cancelled; close it from the handler at that point, or the browser will reconnect.
  *
@@ -166,8 +189,10 @@ export function watchJob(
   onEvent: (event: JobStreamEvent) => void,
   onClosed?: () => void,
 ): () => void {
+  const accessCode = getAccessCode();
+  const access = accessCode ? `&access=${encodeURIComponent(accessCode)}` : '';
   const source = new EventSource(
-    `${API_BASE}/api/jobs/${encodeURIComponent(id)}/events?session=${encodeURIComponent(getSessionId())}`,
+    `${API_BASE}/api/jobs/${encodeURIComponent(id)}/events?session=${encodeURIComponent(getSessionId())}${access}`,
   );
   for (const type of ['snapshot', 'state', 'progress', 'log'] as const) {
     source.addEventListener(type, (message) => {
