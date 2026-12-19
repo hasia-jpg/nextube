@@ -21,5 +21,15 @@ for (const code of inline) {
     bad++;
   }
 }
+// Fonts are bundled, and the policy does not allow a font host: a leftover link would be blocked, so fail early.
+import { readdirSync } from 'node:fs';
+const built = [['dist/index.html', html]];
+for (const f of readdirSync('dist/assets')) if (f.endsWith('.css')) built.push([`dist/assets/${f}`, readFileSync(`dist/assets/${f}`, 'utf8')]);
+for (const [name, text] of built) {
+  if (/fonts\.(googleapis|gstatic)\.com/.test(text)) {
+    console.error(`${name} still loads fonts from Google; bundle them with @fontsource instead.`);
+    bad++;
+  }
+}
 if (bad) process.exit(1);
 console.log(`CSP OK (${inline.length} inline script${inline.length === 1 ? '' : 's'} covered by hash)`);

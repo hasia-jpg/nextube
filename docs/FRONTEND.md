@@ -76,7 +76,7 @@ Dark is the default; `data-theme="light"` switches the palette and `.dark` drive
 | `--secondary` | `#9dbfb8` | Soft teal |
 | `--success` / `--warning` / `--error` | `#9ccc8f` / `#f0904f` / `#ef7a6e` | Status |
 
-Fonts: Manrope (UI), Space Grotesk (headings), JetBrains Mono (code, logs), loaded from Google Fonts in `index.css` and `index.html`.
+Fonts: Manrope (UI), Space Grotesk (headings), JetBrains Mono (code, logs), bundled with the app through `@fontsource` packages imported at the top of `index.css` (Latin subset, only the weights used), so no font host is contacted. Add a weight by adding its `@import` line.
 
 ## 6. Connecting it to the backend
 
