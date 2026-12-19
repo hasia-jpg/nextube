@@ -40,6 +40,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:lib
       - run: pnpm build
+      - run: pnpm check:csp
 
   container:
     name: Container starts with all tools

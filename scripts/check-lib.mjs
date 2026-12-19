@@ -7,6 +7,7 @@ import { buildCodePayload } from '../node_modules/.cache/nextube-checks/lib/code
 import { audioMegabytesPerMinute, buildConvertPayload, isAudioFormat, isMediaFile } from '../node_modules/.cache/nextube-checks/lib/convertOptions.js';
 import { inspect, jobAction, getCookiesStatus, uploadCookies, deleteCookies, MAX_COOKIES_BYTES, watchJob, listJobFiles, deleteJob, serverUrl, ApiError, API_BASE, getAccessStatus, checkAccessCode } from '../node_modules/.cache/nextube-checks/lib/api.js';
 import { getAccessCode, setAccessCode, clearAccessCode, ACCESS_HEADER, ACCESS_REQUIRED_EVENT } from '../node_modules/.cache/nextube-checks/lib/access.js';
+import { getDefaultQuality, setDefaultQuality, getPreferredLanguages, setPreferredLanguages, isVideoQuality, DEFAULT_QUALITY } from '../node_modules/.cache/nextube-checks/lib/preferences.js';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
 const dto = (o = {}) => ({ id: 'a1', title: 'T', sourceType: 'Playlist', sourceUrl: 'u', formatLabel: 'f', progress: 37.56789,
@@ -317,6 +318,33 @@ assert.equal(timeLeft('nope', NOW), '');
   clearAccessCode();
   assert.equal(getAccessCode(), null);
   delete globalThis.dispatchEvent;
+}
+
+// ---- saved preferences ----
+{
+  const prefStore = new Map();
+  globalThis.localStorage = { getItem: (k) => (prefStore.has(k) ? prefStore.get(k) : null), setItem: (k, v) => void prefStore.set(k, v), removeItem: (k) => void prefStore.delete(k) };
+  assert.equal(getDefaultQuality(), DEFAULT_QUALITY);                      // nothing saved: 1080p
+  assert.deepEqual(getPreferredLanguages(), ['en', 'en-US']);
+  setDefaultQuality('720p');
+  assert.equal(getDefaultQuality(), '720p');
+  prefStore.set('nextube.pref.quality', 'ultra');                          // a damaged value is ignored
+  assert.equal(getDefaultQuality(), '1080p');
+  assert.ok(isVideoQuality('Best') && isVideoQuality('360p') && !isVideoQuality('4K') && !isVideoQuality(7));
+  setPreferredLanguages(['es', 'pt-BR']);
+  assert.deepEqual(getPreferredLanguages(), ['es', 'pt-BR']);
+  prefStore.set('nextube.pref.languages', JSON.stringify(['es', 'es', 'not a language!', 5, '--exec', 'de']));
+  assert.deepEqual(getPreferredLanguages(), ['es', 'de']);                 // junk dropped, duplicates merged
+  prefStore.set('nextube.pref.languages', JSON.stringify([]));
+  assert.deepEqual(getPreferredLanguages(), ['en', 'en-US']);              // empty falls back to the defaults
+  prefStore.set('nextube.pref.languages', '{not json');
+  assert.deepEqual(getPreferredLanguages(), ['en', 'en-US']);
+  prefStore.set('nextube.pref.languages', '"en"');
+  assert.deepEqual(getPreferredLanguages(), ['en', 'en-US']);              // wrong shape
+  globalThis.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+  assert.equal(getDefaultQuality(), '1080p');                              // blocked storage still works
+  setDefaultQuality('Best'); setPreferredLanguages(['fr']);
+  assert.deepEqual(getPreferredLanguages(), ['en', 'en-US']);
 }
 
 console.log('ALL CHECKS PASSED');

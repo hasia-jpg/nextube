@@ -23,8 +23,15 @@ import {
   Chip,
   SegmentedControl,
   StatusBadge,
-  Toggle,
 } from '../ui/Primitives';
+import {
+  getDefaultQuality,
+  getPreferredLanguages,
+  isVideoQuality,
+  setDefaultQuality as saveDefaultQuality,
+  setPreferredLanguages,
+  VideoQuality,
+} from '../../lib/preferences';
 
 interface SettingsScreenProps {
   theme: ThemeMode;
@@ -37,15 +44,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onToggleTheme,
   onToast,
 }) => {
-  const [defaultQuality, setDefaultQuality] = useState<'Best' | '1080p' | '720p'>('1080p');
-  const [prefLangs, setPrefLangs] = useState<string[]>(['en', 'en-US']);
+  const [defaultQuality, setDefaultQuality] = useState<VideoQuality>(() => getDefaultQuality());
+  const [prefLangs, setPrefLangs] = useState<string[]>(() => getPreferredLanguages());
   const [cookies, setCookies] = useState<CookiesStatus | null>(null);
   const [cookiesBusy, setCookiesBusy] = useState(false);
   const [cookiesUnknown, setCookiesUnknown] = useState(false);
   const cookieInput = useRef<HTMLInputElement>(null);
-  const [proxyUrl, setProxyUrl] = useState('');
-  const [notifyDone, setNotifyDone] = useState(true);
-  const [notifyErrors, setNotifyErrors] = useState(true);
   const system = useSystemStatus();
 
   useEffect(() => {
@@ -104,7 +108,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       <div>
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Settings</h1>
         <p className="text-xs sm:text-sm text-[var(--muted)] mt-0.5">
-          Set your defaults, manage cookies and notifications, and check service status.
+          Set your defaults, manage cookies, and check service status.
         </p>
       </div>
 
@@ -130,13 +134,20 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       {/* Default Output & Quality */}
       <div className="tn-card p-5 space-y-4">
         <h2 className="text-base font-semibold">Defaults &amp; Language</h2>
+        <p className="text-xs text-[var(--muted)] -mt-2">
+          Saved in this browser. They are the starting choices for video quality on the Download screen and for languages on the Transcripts screen; you can still change them for each job.
+        </p>
         <div className="grid grid-cols-1 gap-4">
           <div>
             <label className="text-xs text-[var(--muted)] block mb-1.5">Default Video Quality</label>
             <SegmentedControl
               size="sm"
               value={defaultQuality}
-              onChange={setDefaultQuality}
+              onChange={(quality) => {
+                if (!isVideoQuality(quality)) return;
+                setDefaultQuality(quality);
+                saveDefaultQuality(quality);
+              }}
               options={[
                 { label: 'Best', value: 'Best' },
                 { label: '1080p', value: '1080p' },
@@ -147,7 +158,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </div>
         <div>
           <label className="text-xs text-[var(--muted)] block mb-1.5">
-            Preferred Subtitle &amp; Transcript Languages
+            Preferred Transcript Languages
           </label>
           <div className="flex flex-wrap gap-1.5">
             {['en', 'en-US', 'es', 'de', 'fr', 'ja'].map((lang) => (
@@ -155,11 +166,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 key={lang}
                 mono
                 selected={prefLangs.includes(lang)}
-                onClick={() =>
-                  setPrefLangs((prev) =>
-                    prev.includes(lang) ? prev.filter((l) => l !== lang) : [...prev, lang]
-                  )
-                }
+                onClick={() => {
+                  const next = prefLangs.includes(lang)
+                    ? prefLangs.filter((l) => l !== lang)
+                    : [...prefLangs, lang];
+                  if (next.length === 0) return; // keep at least one language
+                  setPrefLangs(next);
+                  setPreferredLanguages(next);
+                }}
               >
                 {lang}
               </Chip>
@@ -235,39 +249,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </Button>
             )}
           </div>
-        </div>
-      </div>
-
-      {/* Proxy & Notifications */}
-      <div className="tn-card p-5 space-y-4">
-        <h2 className="text-base font-semibold">Network &amp; Notifications</h2>
-        <div>
-          <label className="text-xs text-[var(--muted)] block mb-1.5">
-            Custom Proxy (optional, advanced)
-          </label>
-          <input
-            type="text"
-            value={proxyUrl}
-            onChange={(e) => setProxyUrl(e.target.value)}
-            placeholder="socks5://user:pass@proxy.example.com:1080"
-            className="tn-input w-full px-3 py-2 text-xs sm:text-sm font-mono"
-          />
-          <p className="text-[11px] text-[var(--muted)] mt-1">
-            Your jobs run on our servers. Add a proxy only if YouTube keeps blocking requests;
-            credentials are encrypted.
-          </p>
-        </div>
-        <div className="space-y-3 pt-2 border-t border-[var(--border)]">
-          <Toggle
-            label="Email me when jobs finish"
-            checked={notifyDone}
-            onChange={setNotifyDone}
-          />
-          <Toggle
-            label="Alert on HTTP 403 / rate-limit errors"
-            checked={notifyErrors}
-            onChange={setNotifyErrors}
-          />
         </div>
       </div>
 

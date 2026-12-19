@@ -5,6 +5,7 @@ import { useInspectResult } from '../../lib/useInspectResult';
 import { CreateJobPayload } from '../../types/nextube';
 import { VideoPicker } from '../shared/VideoPicker';
 import { Banner, Button, Chip, SkeletonCard, StatusBadge, Toggle } from '../ui/Primitives';
+import { getPreferredLanguages } from '../../lib/preferences';
 
 interface TranscriptsScreenProps {
   url: string;
@@ -20,7 +21,7 @@ export const TranscriptsScreen: React.FC<TranscriptsScreenProps> = ({ url, onUrl
   const [submitting, setSubmitting] = useState(false);
 
   // Languages in priority order: the first one ticked is tried first.
-  const [languages, setLanguages] = useState<string[]>(['en', 'en-US']);
+  const [languages, setLanguages] = useState<string[]>(() => getPreferredLanguages());
   const [extraLanguages, setExtraLanguages] = useState<string[]>([]);
   const [customLanguage, setCustomLanguage] = useState('');
   const [anyLanguage, setAnyLanguage] = useState(false);

@@ -12,7 +12,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "format": "oxfmt",
-    "check:lib": "tsc -p tsconfig.check.json && node scripts/check-lib.mjs"
+    "check:lib": "tsc -p tsconfig.check.json && node scripts/check-lib.mjs",
+    "check:csp": "node scripts/check-csp.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
