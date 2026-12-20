@@ -7,6 +7,9 @@ import dev.nextube.core.NextubeException;
 import dev.nextube.core.ReasonCode;
 import dev.nextube.core.YtDlpErrors;
 import dev.nextube.download.DownloadContext;
+import dev.nextube.download.Retries;
+import dev.nextube.download.Retries.Failure;
+import dev.nextube.download.Sleeper;
 import dev.nextube.process.CommandExecutor;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -40,9 +43,6 @@ import java.util.stream.Stream;
  * {@code <jobDir>/captions} so a retry of the same job does not ask YouTube again for videos already done.
  */
 public final class TranscriptRunner {
-
-    /** The longest pause between two retries of one video. */
-    static final long MAX_BACKOFF_MILLIS = 30_000;
 
     private static final Pattern VIDEO_ID = Pattern.compile("[A-Za-z0-9_-]{11}");
     private static final Pattern TRACK_KEY = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,34}");
@@ -210,7 +210,7 @@ public final class TranscriptRunner {
         }
 
         // 1. what captions does the video have?
-        Step<VideoInfo> infoStep = withRetries(options, ctx, () -> readInfo(video, cookiesFile, proxy, ctx));
+        Retries.Outcome<VideoInfo> infoStep = withRetries(options, ctx, () -> readInfo(video, cookiesFile, proxy, ctx));
         if (infoStep.value == null) {
             return Outcome.failed(statusFor(infoStep.reason), infoStep.detail, true);
         }
@@ -230,7 +230,7 @@ public final class TranscriptRunner {
 
         // 2. download that track
         Path work = captionsDir.resolve("tmp-" + video.id());
-        Step<Path> fileStep = withRetries(options, ctx,
+        Retries.Outcome<Path> fileStep = withRetries(options, ctx,
                 () -> downloadTrack(video, track, work, cookiesFile, proxy, ctx));
         if (fileStep.value == null) {
             deleteTree(work);
@@ -258,52 +258,10 @@ public final class TranscriptRunner {
     }
 
     /** The outcome of one network step, after any retries. Exactly one of value or reason is set. */
-    private static final class Step<T> {
-        T value;
-        ReasonCode reason;
-        String detail;
-    }
-
-    private interface Attempt<T> {
-        /** Returns the value, or throws {@link Failure}. */
-        T run();
-    }
-
-    private static final class Failure extends RuntimeException {
-        final ReasonCode reason;
-
-        Failure(ReasonCode reason, String detail) {
-            super(detail, null, false, false);
-            this.reason = reason;
-        }
-    }
-
     /** Runs {@code attempt}, retrying temporary failures with a growing pause. Final failures end the loop. */
-    private <T> Step<T> withRetries(TranscriptOptions options, DownloadContext ctx, Attempt<T> attempt) {
-        Step<T> step = new Step<>();
-        for (int n = 0; n <= options.retries(); n++) {
-            try {
-                step.value = attempt.run();
-                step.reason = null;
-                step.detail = null;
-                return step;
-            } catch (Failure f) {
-                step.reason = f.reason;
-                step.detail = f.getMessage();
-                if (!isTemporary(f.reason) || n == options.retries()) {
-                    return step;
-                }
-                long wait = Math.min(MAX_BACKOFF_MILLIS, options.delayMillis() * (1L << (n + 1)));
-                ctx.log("[transcripts] " + f.reason.code() + "; trying again in " + Math.max(1, wait / 1000)
-                        + " s (" + (n + 1) + "/" + options.retries() + ")");
-                sleeper.sleep(wait, ctx::shouldStop);
-            }
-        }
-        return step; // not reached
-    }
-
-    private static boolean isTemporary(ReasonCode reason) {
-        return reason == ReasonCode.BLOCKED || reason == ReasonCode.TIMEOUT || reason == ReasonCode.ERROR;
+    private <T> Retries.Outcome<T> withRetries(TranscriptOptions options, DownloadContext ctx,
+                                               Retries.Attempt<T> attempt) {
+        return Retries.run(options.retries(), options.delayMillis(), "[transcripts]", ctx, sleeper, attempt);
     }
 
     private static TranscriptStatus statusFor(ReasonCode reason) {

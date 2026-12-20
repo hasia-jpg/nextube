@@ -7,8 +7,10 @@ import dev.nextube.core.NextubeException;
 import dev.nextube.core.ReasonCode;
 import dev.nextube.core.YtDlpErrors;
 import dev.nextube.download.DownloadContext;
+import dev.nextube.download.Retries;
+import dev.nextube.download.Retries.Failure;
+import dev.nextube.download.Sleeper;
 import dev.nextube.process.CommandExecutor;
-import dev.nextube.transcripts.Sleeper;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -37,8 +39,6 @@ import java.util.regex.Pattern;
  * failures retried with growing pauses, and after a block no more requests are made.
  */
 public final class CodeRunner {
-
-    static final long MAX_BACKOFF_MILLIS = 30_000;
 
     private static final Pattern VIDEO_ID = Pattern.compile("[A-Za-z0-9_-]{11}");
     private static final int KEPT_OUTPUT_LINES = 40;
@@ -131,9 +131,9 @@ public final class CodeRunner {
                 sleeper.sleep(options.delayMillis(), ctx::shouldStop);
             }
 
-            Step step = withRetries(options, ctx, () -> read(video, options, cookiesFile, proxy, ctx));
+            Retries.Outcome<VideoSource> step = withRetries(options, ctx, () -> read(video, options, cookiesFile, proxy, ctx));
             needPause = true;
-            if (step.source == null) {
+            if (step.value == null) {
                 CodeStatus status = statusFor(step.reason);
                 entries.add(failed(video, status, step.detail));
                 ctx.log("[code] " + label + " " + display(video) + ": " + status.code() + " (" + step.detail + ")");
@@ -145,7 +145,7 @@ public final class CodeRunner {
                 continue;
             }
 
-            VideoSource source = step.source;
+            VideoSource source = step.value;
             String title = firstNonBlank(source.title(), video.title(), video.id());
             CodeExtractor.VideoCode found = CodeExtractor.extract(source.description(), source.pinnedComment(),
                     source.uploaderComments(), options.extractorOptions());
@@ -189,46 +189,10 @@ public final class CodeRunner {
 
     // ---- one yt-dlp call -------------------------------------------------------------------------------
 
-    private static final class Step {
-        VideoSource source;
-        ReasonCode reason;
-        String detail;
-    }
-
-    private static final class Failure extends RuntimeException {
-        final ReasonCode reason;
-
-        Failure(ReasonCode reason, String detail) {
-            super(detail, null, false, false);
-            this.reason = reason;
-        }
-    }
-
-    private interface Attempt {
-        VideoSource run();
-    }
-
-    private Step withRetries(CodeOptions options, DownloadContext ctx, Attempt attempt) {
-        Step step = new Step();
-        for (int n = 0; n <= options.retries(); n++) {
-            try {
-                step.source = attempt.run();
-                return step;
-            } catch (Failure f) {
-                step.reason = f.reason;
-                step.detail = f.getMessage();
-                boolean temporary = f.reason == ReasonCode.BLOCKED || f.reason == ReasonCode.TIMEOUT
-                        || f.reason == ReasonCode.ERROR;
-                if (!temporary || n == options.retries()) {
-                    return step;
-                }
-                long wait = Math.min(MAX_BACKOFF_MILLIS, options.delayMillis() * (1L << (n + 1)));
-                ctx.log("[code] " + f.reason.code() + "; trying again in " + Math.max(1, wait / 1000) + " s ("
-                        + (n + 1) + "/" + options.retries() + ")");
-                sleeper.sleep(wait, ctx::shouldStop);
-            }
-        }
-        return step; // not reached
+    /** Runs {@code attempt}, retrying temporary failures with a growing pause (see {@link Retries}). */
+    private Retries.Outcome<VideoSource> withRetries(CodeOptions options, DownloadContext ctx,
+                                                     Retries.Attempt<VideoSource> attempt) {
+        return Retries.run(options.retries(), options.delayMillis(), "[code]", ctx, sleeper, attempt);
     }
 
     private VideoSource read(Video video, CodeOptions options, Path cookiesFile, String proxy, DownloadContext ctx) {

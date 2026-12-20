@@ -7,7 +7,7 @@ import dev.nextube.code.CodeRunner;
 import dev.nextube.convert.ConvertRunner;
 import dev.nextube.storage.CookieStore;
 import dev.nextube.storage.JobStorage;
-import dev.nextube.transcripts.Sleeper;
+import dev.nextube.download.Sleeper;
 import dev.nextube.transcripts.TranscriptRunner;
 import java.io.IOException;
 import java.nio.file.Files;
