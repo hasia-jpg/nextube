@@ -348,13 +348,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
       {/* Hero — Full-bleed photo background + Split Interactive Preview */}
       <section className="relative overflow-hidden border-b border-[var(--border)]">
-        {/* Background photo (Unsplash, Hale Burus — open books and hanging light bulbs) with a theme-aware scrim for legibility */}
-        <img
-          src="https://images.unsplash.com/photo-1780535196998-ffca01a77055?crop=entropy&cs=tinysrgb&fit=crop&fm=jpg&q=80&w=1920"
-          alt=""
+        {/* Background glow: plain CSS (no photo), so the page loads nothing from another site. A theme-aware scrim below keeps the text legible. */}
+        <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center"
-          style={{ opacity: 'var(--hero-img-opacity)' }}
+          className="pointer-events-none absolute inset-0"
+          style={{
+            opacity: 'var(--hero-img-opacity)',
+            background: [
+              'radial-gradient(60% 55% at 50% -5%, color-mix(in srgb, var(--accent) 38%, transparent), transparent 70%)',
+              'radial-gradient(35% 40% at 14% 32%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 72%)',
+              'radial-gradient(35% 40% at 86% 28%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 72%)',
+            ].join(', '),
+          }}
         />
         <div
           aria-hidden="true"

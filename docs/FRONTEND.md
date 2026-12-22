@@ -117,7 +117,7 @@ The Figma Make design was written like a local desktop app. These were rewritten
 
 ## 8. Remaining issues before connecting
 
-1. **Hotlinked images.** The landing hero and all thumbnails load from Unsplash. Use YouTube thumbnails from the API for real items and bundle the hero image in `public/`.
+1. ~~**Hotlinked images.**~~ Done: real items use the thumbnail the server returns (YouTube's own), the landing background is plain CSS, and the unused sample data was deleted. The policy allows no other image host, and `pnpm check:csp` fails if one comes back.
 2. **Indexing.** `.figma/make/site.json` sets `robots.index` to `false`. Flip it for the public landing page; the app screens should stay `noindex`.
 3. **SEO of the landing page.** A single-page app is weak for search. If organic traffic matters, serve the landing page as static HTML or pre-render it.
 4. **Service status.** Settings and the Dashboard now load yt-dlp, ffmpeg and Deno from `GET /api/system/status`.

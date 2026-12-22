@@ -130,10 +130,10 @@ This is a shared password, not a login: it keeps strangers out, but anyone you g
 
 ## Security headers (Vercel)
 
-`vercel.json` sends a Content-Security-Policy, HSTS, `X-Frame-Options: DENY`, `nosniff`, a referrer policy and a permissions policy with every page. The policy lets the page load only its own files (the fonts are bundled, so no font host is contacted), YouTube thumbnails (`*.ytimg.com`) and the Unsplash sample images, and lets it talk only to its own site (the `/api` rewrite), so a script injected into the page cannot send data anywhere else.
+`vercel.json` sends a Content-Security-Policy, HSTS, `X-Frame-Options: DENY`, `nosniff`, a referrer policy and a permissions policy with every page. The policy lets the page load only its own files (the fonts are bundled, so no font host is contacted), and YouTube thumbnails (`*.ytimg.com`), and lets it talk only to its own site (the `/api` rewrite), so a script injected into the page cannot send data anywhere else.
 
 - The one inline script in `index.html` (it applies the saved theme before first paint) is allowed by its hash. If you edit that script, run `pnpm build && pnpm check:csp`; it prints the new hash to paste into `script-src`. CI runs the same check.
-- If you add a new outside source (another font host, another image site), add it to the matching directive, or the browser will block it silently. Replacing the Unsplash sample images with local ones would let you remove that entry.
+- If you add a new outside source (another font host, another image site), add it to the matching directive, or the browser will block it silently. The page loads no photos from other sites; the landing page background is plain CSS, and `pnpm check:csp` fails if an Unsplash image or a Google font link reappears.
 - The headers apply to pages served by Vercel. If you serve the frontend elsewhere, set the same headers there.
 
 ## If the live progress stalls on Vercel
@@ -154,6 +154,22 @@ pnpm dev                              # frontend on :8443; the Vite proxy forwar
 
 `NEXTUBE_API_URL` changes where the Vite proxy sends `/api` (default `http://127.0.0.1:8080`).
 
+
+## Live check: test a running server end to end
+
+`scripts/live-check.mjs` drives a **running** server over real HTTP, against real YouTube, and prints a PASS / FAIL / WARN / SKIP line per step. It covers: tools ready, the access gate, inspecting a video and a playlist, downloading audio, the file list and signed links, whole-file and **range** downloads, a tampered link, the **ZIP**, the live events stream, **convert**, **transcripts**, the **code extractor**, that another browser cannot see the job, and cleanup (it deletes what it made).
+
+```powershell
+# start the server first (docker run ... or mvn spring-boot:run), then:
+node scripts/live-check.mjs --video "https://www.youtube.com/watch?v=..." --playlist "https://www.youtube.com/playlist?list=..."
+# a closed site:   add  --access YOUR-CODE
+# another server:  add  --server https://your-host      (or set NEXTUBE_URL)
+# skip steps:      --skip playlist,convert,transcript,code,events
+```
+
+Use a short video with captions that you have the right to download, and a playlist of two or three short videos. The exit code is 1 when anything failed, so it also works as a deploy gate. A video with no code in it gives a WARN for the code extractor, not a failure. When something fails, the report includes the job's failure reason, its suggested fix and its last log lines; paste the whole output when asking for help.
+
+The script itself is tested by `pnpm check:livecheck` (also run in CI), which runs it against a fake server that can be made to misbehave, so a check that passes is known to be able to fail.
 
 ## Troubleshooting: "YouTube is temporarily blocking our requests"
 

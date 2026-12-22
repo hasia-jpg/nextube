@@ -24,8 +24,12 @@ for (const code of inline) {
 // Fonts are bundled, and the policy does not allow a font host: a leftover link would be blocked, so fail early.
 import { readdirSync } from 'node:fs';
 const built = [['dist/index.html', html]];
-for (const f of readdirSync('dist/assets')) if (f.endsWith('.css')) built.push([`dist/assets/${f}`, readFileSync(`dist/assets/${f}`, 'utf8')]);
+for (const f of readdirSync('dist/assets')) if (f.endsWith('.css') || f.endsWith('.js')) built.push([`dist/assets/${f}`, readFileSync(`dist/assets/${f}`, 'utf8')]);
 for (const [name, text] of built) {
+  if (/images\.unsplash\.com/.test(text)) {
+    console.error(`${name} still loads an image from Unsplash; the policy does not allow it.`);
+    bad++;
+  }
   if (/fonts\.(googleapis|gstatic)\.com/.test(text)) {
     console.error(`${name} still loads fonts from Google; bundle them with @fontsource instead.`);
     bad++;
