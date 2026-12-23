@@ -5,7 +5,7 @@ import { useInspectResult } from '../../lib/useInspectResult';
 import { CreateJobPayload } from '../../types/nextube';
 import { VideoPicker } from '../shared/VideoPicker';
 import { Banner, Button, Chip, SkeletonCard, StatusBadge, Toggle } from '../ui/Primitives';
-import { getPreferredLanguages } from '../../lib/preferences';
+import { getDefaultTranscriptFormats, getPreferredLanguages } from '../../lib/preferences';
 
 interface TranscriptsScreenProps {
   url: string;
@@ -25,7 +25,7 @@ export const TranscriptsScreen: React.FC<TranscriptsScreenProps> = ({ url, onUrl
   const [extraLanguages, setExtraLanguages] = useState<string[]>([]);
   const [customLanguage, setCustomLanguage] = useState('');
   const [anyLanguage, setAnyLanguage] = useState(false);
-  const [formats, setFormats] = useState<string[]>(['MD']);
+  const [formats, setFormats] = useState<string[]>(() => getDefaultTranscriptFormats());
   const [timestamps, setTimestamps] = useState(true);
   const [combine, setCombine] = useState(true);
   const [advancedOpen, setAdvancedOpen] = useState(false);

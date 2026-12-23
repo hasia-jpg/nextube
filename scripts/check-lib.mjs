@@ -7,7 +7,7 @@ import { buildCodePayload } from '../node_modules/.cache/nextube-checks/lib/code
 import { audioMegabytesPerMinute, buildConvertPayload, isAudioFormat, isMediaFile } from '../node_modules/.cache/nextube-checks/lib/convertOptions.js';
 import { inspect, jobAction, getCookiesStatus, uploadCookies, deleteCookies, MAX_COOKIES_BYTES, watchJob, listJobFiles, deleteJob, serverUrl, ApiError, API_BASE, getAccessStatus, checkAccessCode } from '../node_modules/.cache/nextube-checks/lib/api.js';
 import { getAccessCode, setAccessCode, clearAccessCode, ACCESS_HEADER, ACCESS_REQUIRED_EVENT } from '../node_modules/.cache/nextube-checks/lib/access.js';
-import { getDefaultQuality, setDefaultQuality, getPreferredLanguages, setPreferredLanguages, isVideoQuality, DEFAULT_QUALITY } from '../node_modules/.cache/nextube-checks/lib/preferences.js';
+import { getDefaultQuality, setDefaultQuality, getPreferredLanguages, setPreferredLanguages, isVideoQuality, DEFAULT_QUALITY, getDefaultAudio, setDefaultAudio, isAudioChoice, getDefaultSubtitleLanguages, setDefaultSubtitleLanguages, getDefaultTranscriptFormats, setDefaultTranscriptFormats } from '../node_modules/.cache/nextube-checks/lib/preferences.js';
 import { isPreviewable, decodePreview, fetchPreview, findMatches, splitByMatches, MAX_MATCHES, PREVIEW_LIMIT_BYTES, PREVIEW_MAX_FILE_BYTES } from '../node_modules/.cache/nextube-checks/lib/preview.js';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
@@ -407,6 +407,44 @@ assert.equal(timeLeft('nope', NOW), '');
   assert.deepEqual(splitByMatches('abc', [], 3), [{ text: 'abc', match: -1 }]);
   assert.deepEqual(splitByMatches('abc', [0], 3), [{ text: 'abc', match: 0 }], 'a match that is the whole text');
   assert.deepEqual(splitByMatches('', [], 3), []);
+}
+
+// ---- the other saved defaults (audio, subtitle languages, transcript formats) ----
+{
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => void store.set(k, v), removeItem: (k) => void store.delete(k) };
+  assert.equal(getDefaultAudio(), 'Off');
+  assert.deepEqual(getDefaultSubtitleLanguages(), ['en']);
+  assert.deepEqual(getDefaultTranscriptFormats(), ['MD']);
+
+  setDefaultAudio('M4A');
+  assert.equal(getDefaultAudio(), 'M4A');
+  store.set('nextube.pref.audio', 'FLAC');
+  assert.equal(getDefaultAudio(), 'Off', 'an unknown value is ignored');
+  assert.ok(isAudioChoice('MP3') && isAudioChoice('Off') && !isAudioChoice('mp3') && !isAudioChoice(null));
+
+  setDefaultSubtitleLanguages(['ja', 'en', 'es']);
+  assert.deepEqual(getDefaultSubtitleLanguages(), ['en', 'es', 'ja'], 'kept in the order the screen shows them');
+  setDefaultSubtitleLanguages(['fr', 'en', 'en', 'xx']);
+  assert.deepEqual(getDefaultSubtitleLanguages(), ['en'], 'values the Download screen cannot show are dropped, repeats merged');
+  setDefaultSubtitleLanguages(['fr']);
+  assert.deepEqual(getDefaultSubtitleLanguages(), ['en'], 'nothing usable left: the default');
+
+  setDefaultTranscriptFormats(['VTT', 'TXT']);
+  assert.deepEqual(getDefaultTranscriptFormats(), ['TXT', 'VTT']);
+  setDefaultTranscriptFormats(['txt', 'DOCX']);
+  assert.deepEqual(getDefaultTranscriptFormats(), ['MD'], 'format codes are exact and must be known');
+  store.set('nextube.pref.formats', '[1,2');
+  assert.deepEqual(getDefaultTranscriptFormats(), ['MD'], 'damaged JSON');
+  store.set('nextube.pref.formats', '{"a":1}');
+  assert.deepEqual(getDefaultTranscriptFormats(), ['MD'], 'wrong shape');
+  store.set('nextube.pref.subtitles', JSON.stringify([]));
+  assert.deepEqual(getDefaultSubtitleLanguages(), ['en'], 'empty list');
+
+  globalThis.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+  assert.equal(getDefaultAudio(), 'Off');
+  assert.deepEqual(getDefaultTranscriptFormats(), ['MD']);
+  setDefaultAudio('MP3'); setDefaultSubtitleLanguages(['de']); setDefaultTranscriptFormats(['JSON']);   // must not throw
 }
 
 console.log('ALL CHECKS PASSED');

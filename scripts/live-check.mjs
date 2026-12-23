@@ -5,8 +5,8 @@
 //
 // Options (or the matching environment variable):
 //   --server  URL    where the server is            (NEXTUBE_URL,     default http://localhost:8080)
-//   --video   URL    one short video with captions  (LIVE_VIDEO)      required
-//   --playlist URL   a short playlist, 2-3 videos   (LIVE_PLAYLIST)   optional
+//   --video   URL    one short video with captions  (LIVE_VIDEO)      give this or --playlist
+//   --playlist URL   a short playlist, 2-3 videos   (LIVE_PLAYLIST)   optional; if no --video, its first video is used
 //   --access  CODE   the site's access code         (NEXTUBE_ACCESS_CODE) when the site is closed
 //   --timeout SEC    how long to wait for each job  (default 300)
 //   --skip    a,b    skip steps: playlist, convert, transcript, code, events
@@ -29,15 +29,21 @@ const { values: args } = parseArgs({
 });
 
 const SERVER = (args.server ?? process.env.NEXTUBE_URL ?? 'http://localhost:8080').replace(/\/+$/, '');
-const VIDEO = args.video ?? process.env.LIVE_VIDEO;
+let VIDEO = args.video ?? process.env.LIVE_VIDEO;
 const PLAYLIST = args.playlist ?? process.env.LIVE_PLAYLIST;
 const ACCESS = args.access ?? process.env.NEXTUBE_ACCESS_CODE ?? '';
 const TIMEOUT_MS = (Number(args.timeout ?? process.env.LIVE_TIMEOUT) || 300) * 1000;
 const SKIP = new Set((args.skip ?? '').split(',').map((s) => s.trim()).filter(Boolean));
 
-if (!VIDEO) {
-  console.error('Give a short video to test with:\n  node scripts/live-check.mjs --video "https://www.youtube.com/watch?v=..."');
+if (!VIDEO && !PLAYLIST) {
+  console.error('Give a short video (--video) or a playlist (--playlist) to test with, for example:\n  node scripts/live-check.mjs --video "https://www.youtube.com/watch?v=VIDEO_ID"\n  node scripts/live-check.mjs --playlist "https://www.youtube.com/playlist?list=LIST_ID"');
   process.exit(2);
+}
+for (const [flag, value] of [['--video', VIDEO], ['--playlist', PLAYLIST]]) {
+  if (value && (value.includes('...') || /PASTE|VIDEO_ID|LIST_ID/.test(value))) {
+    console.error(`The ${flag} link is still a placeholder (${value}). Replace it with a real YouTube link.`);
+    process.exit(2);
+  }
 }
 
 const SESSION = randomUUID();
@@ -117,7 +123,7 @@ function explainFailure(job) {
 }
 
 // ------------------------------------------------------------------------------------------------------
-console.log(`Nextube live check\n  server:  ${SERVER}\n  video:   ${VIDEO}\n  playlist:${PLAYLIST ? ' ' + PLAYLIST : ' (none)'}\n  access:  ${ACCESS ? 'code given' : 'none'}\n`);
+console.log(`Nextube live check\n  server:  ${SERVER}\n  video:   ${VIDEO ?? '(first video of the playlist)'}\n  playlist:${PLAYLIST ? ' ' + PLAYLIST : ' (none)'}\n  access:  ${ACCESS ? 'code given' : 'none'}\n`);
 
 // 1. the server is up and its tools are ready
 const status = await step('Server reachable and tools ready', async () => {
@@ -154,9 +160,20 @@ if (gate === null && !ACCESS) {
   process.exit(1);
 }
 
+// 3a. no video given: use the first video of the playlist
+if (!VIDEO) {
+  await step('Pick the first video of the playlist', async () => {
+    const p = await api('/api/inspect', { method: 'POST', body: { url: PLAYLIST } });
+    check(p.items?.length >= 1 && p.items[0].id, 'the playlist has no videos');
+    VIDEO = `https://www.youtube.com/watch?v=${p.items[0].id}`;
+    return { note: `"${p.items[0].title}" (${VIDEO}); a long video makes the download step slow, so prefer a short playlist` };
+  });
+}
+
 // 3. inspect a video
 let info = null;
 await step('Inspect a video link', async () => {
+  check(VIDEO, 'no video to test with');
   info = await api('/api/inspect', { method: 'POST', body: { url: VIDEO, includeShorts: false, includeLive: false } });
   check(info.kind === 'video', `expected kind "video", got "${info.kind}"`);
   check(info.title, 'no title returned');

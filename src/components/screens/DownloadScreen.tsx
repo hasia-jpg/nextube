@@ -13,7 +13,13 @@ import { detectYoutubeUrlType } from '../../data/mockData';
 import { ApiError, inspect } from '../../lib/api';
 import { buildDownloadOptions } from '../../lib/downloadOptions';
 import { CreateJobPayload, InspectResult } from '../../types/nextube';
-import { getDefaultQuality, VideoQuality } from '../../lib/preferences';
+import {
+  AudioChoice,
+  getDefaultAudio,
+  getDefaultQuality,
+  getDefaultSubtitleLanguages,
+  VideoQuality,
+} from '../../lib/preferences';
 import {
   Banner,
   Button,
@@ -58,8 +64,8 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
 
   // Options state
   const [quality, setQuality] = useState<VideoQuality>(() => getDefaultQuality());
-  const [audioOnly, setAudioOnly] = useState<'Off' | 'MP3' | 'M4A'>('Off');
-  const [subLangs, setSubLangs] = useState<string[]>(['en']);
+  const [audioOnly, setAudioOnly] = useState<AudioChoice>(() => getDefaultAudio());
+  const [subLangs, setSubLangs] = useState<string[]>(() => getDefaultSubtitleLanguages());
   const [subMode, setSubMode] = useState<'manual' | 'auto'>('manual');
   const [embedCover, setEmbedCover] = useState(true);
   const [embedChapters, setEmbedChapters] = useState(true);

@@ -55,7 +55,7 @@ nextube/
 | Code Extractor | FR-22 to FR-25, FR-27 | Connected (create job). Pick videos, language, wrap in class, comment search, minimum lines, delay, retries. Results are read from the job's files in the Queue; repository ZIP downloads (FR-26) are not built |
 | Convert | FR-29, FR-30 | Connected (create job). Choose a finished job, tick its audio and video files, pick MP3, M4A, MP4 or WebM and the bitrate or quality. Upload of local files (FR-31) is not built |
 | Queue | FR-34: states, progress, speed, ETA, pause, resume, cancel, logs, failure reason and fix | |
-| Settings | FR-39, FR-40, FR-41: defaults, cookies, theme, yt-dlp and ffmpeg status | Connected. Default quality and transcript languages are saved in the browser and fill in the starting values of the Download and Transcripts screens. The proxy is a server setting (`NEXTUBE_PROXY`), not a visitor setting. |
+| Settings | FR-39, FR-40, FR-41: defaults, cookies, theme, yt-dlp and ffmpeg status | Connected. Defaults are saved in the browser and fill in the starting values (FR-39): video quality, audio (keep video, MP3 only, M4A only) and subtitle languages on the Download screen; transcript languages and formats on the Transcripts screen. Each saved value is checked against the options its screen offers, so a damaged or outdated value falls back to the built-in default. The proxy is a server setting (`NEXTUBE_PROXY`), not a visitor setting. |
 | Auth modal | FR-38 (email form) | Not wired to anything |
 | Design System | Reference page for tokens and components | Reachable by route `design-system` only; hide it in production |
 
@@ -92,7 +92,7 @@ Replace the mock data and simulated behaviour one area at a time. Each row names
 | `MOCK_CODE_ITEMS` | Mock snippets and repos | Code-extract job, then `GET /api/code/{video_id}` |
 | `INITIAL_HISTORY` | Mock list | `GET /api/history` |
 | Settings: cookies, tool status | Connected | `GET`, `PUT`, `DELETE /api/cookies`, `GET /api/system/status` |
-| Settings: defaults | Saved in this browser (`src/lib/preferences.ts`) | no server side needed |
+| Settings: defaults (quality, audio, subtitle languages, transcript languages and formats) | Saved in this browser (`src/lib/preferences.ts`) | no server side needed |
 | Settings: proxy, notifications | Removed (they could not work for a visitor) | proxy is `NEXTUBE_PROXY`; no email system exists |
 | `AuthModal` | Form only | `POST /api/auth/signup`, `login`; `GET /api/auth/me` |
 

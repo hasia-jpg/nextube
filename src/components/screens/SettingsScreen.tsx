@@ -25,11 +25,22 @@ import {
   StatusBadge,
 } from '../ui/Primitives';
 import {
+  AUDIO_CHOICES,
+  AudioChoice,
+  getDefaultAudio,
   getDefaultQuality,
+  getDefaultSubtitleLanguages,
+  getDefaultTranscriptFormats,
   getPreferredLanguages,
+  isAudioChoice,
   isVideoQuality,
+  setDefaultAudio,
   setDefaultQuality as saveDefaultQuality,
+  setDefaultSubtitleLanguages,
+  setDefaultTranscriptFormats,
   setPreferredLanguages,
+  SUBTITLE_LANGUAGE_OPTIONS,
+  TRANSCRIPT_FORMAT_OPTIONS,
   VideoQuality,
 } from '../../lib/preferences';
 
@@ -45,6 +56,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onToast,
 }) => {
   const [defaultQuality, setDefaultQuality] = useState<VideoQuality>(() => getDefaultQuality());
+  const [audioChoice, setAudioChoice] = useState<AudioChoice>(() => getDefaultAudio());
+  const [subLangs, setSubLangs] = useState<string[]>(() => getDefaultSubtitleLanguages());
+  const [transcriptFormats, setTranscriptFormats] = useState<string[]>(() => getDefaultTranscriptFormats());
   const [prefLangs, setPrefLangs] = useState<string[]>(() => getPreferredLanguages());
   const [cookies, setCookies] = useState<CookiesStatus | null>(null);
   const [cookiesBusy, setCookiesBusy] = useState(false);
@@ -135,7 +149,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       <div className="tn-card p-5 space-y-4">
         <h2 className="text-base font-semibold">Defaults &amp; Language</h2>
         <p className="text-xs text-[var(--muted)] -mt-2">
-          Saved in this browser. They are the starting choices for video quality on the Download screen and for languages on the Transcripts screen; you can still change them for each job.
+          Saved in this browser. They are the starting choices on the Download screen (quality, audio, subtitle languages) and the Transcripts screen (languages, formats); you can still change them for each job.
         </p>
         <div className="grid grid-cols-1 gap-4">
           <div>
@@ -176,6 +190,60 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 }}
               >
                 {lang}
+              </Chip>
+            ))}
+          </div>
+        </div>
+        <div>
+          <label className="text-xs text-[var(--muted)] block mb-1.5">Default Audio</label>
+          <SegmentedControl
+            value={audioChoice}
+            onChange={(choice) => {
+              if (!isAudioChoice(choice)) return;
+              setAudioChoice(choice);
+              setDefaultAudio(choice);
+            }}
+            options={AUDIO_CHOICES.map((c) => ({ label: c === 'Off' ? 'Keep video' : `${c} only`, value: c }))}
+          />
+        </div>
+        <div>
+          <label className="text-xs text-[var(--muted)] block mb-1.5">Default Subtitle Languages (downloads)</label>
+          <div className="flex flex-wrap gap-1.5">
+            {SUBTITLE_LANGUAGE_OPTIONS.map((lang) => (
+              <Chip
+                key={lang}
+                mono
+                selected={subLangs.includes(lang)}
+                onClick={() => {
+                  const next = subLangs.includes(lang) ? subLangs.filter((l) => l !== lang) : [...subLangs, lang];
+                  if (next.length === 0) return; // keep at least one language
+                  setSubLangs(next);
+                  setDefaultSubtitleLanguages(next);
+                }}
+              >
+                {lang}
+              </Chip>
+            ))}
+          </div>
+        </div>
+        <div>
+          <label className="text-xs text-[var(--muted)] block mb-1.5">Default Transcript Formats</label>
+          <div className="flex flex-wrap gap-1.5">
+            {TRANSCRIPT_FORMAT_OPTIONS.map((format) => (
+              <Chip
+                key={format}
+                mono
+                selected={transcriptFormats.includes(format)}
+                onClick={() => {
+                  const next = transcriptFormats.includes(format)
+                    ? transcriptFormats.filter((f) => f !== format)
+                    : [...transcriptFormats, format];
+                  if (next.length === 0) return; // keep at least one format
+                  setTranscriptFormats(next);
+                  setDefaultTranscriptFormats(next);
+                }}
+              >
+                {format}
               </Chip>
             ))}
           </div>

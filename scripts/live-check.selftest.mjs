@@ -100,9 +100,10 @@ function fakeServer(mode = {}) {
   });
 }
 
-function runCheck(port, extra = []) {
+function runCheck(port, extra = [], withVideo = true) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, ['scripts/live-check.mjs', '--server', `http://127.0.0.1:${port}`, '--video', 'https://www.youtube.com/watch?v=abc', '--timeout', '20', ...extra], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const video = withVideo ? ['--video', 'https://www.youtube.com/watch?v=abc'] : [];
+    const child = spawn(process.execPath, ['scripts/live-check.mjs', '--server', `http://127.0.0.1:${port}`, ...video, '--timeout', '20', ...extra], { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (out += d));
@@ -133,6 +134,27 @@ await withServer({}, async (port) => {
   assert.match(r.out, /PASS {2}Another browser cannot see this job/);
   assert.match(r.out, /PASS {2}Delete the jobs/);
 });
+
+// only a playlist given: its first video is used
+await withServer({}, async (port) => {
+  const r = await runCheck(port, ['--playlist', 'https://www.youtube.com/playlist?list=PLx'], false);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /PASS {2}Pick the first video of the playlist/);
+  assert.match(r.out, /PASS {2}Download audio/);
+  assert.match(r.out, /PASS {2}Inspect a playlist link/);
+});
+
+// a placeholder link is refused with a clear message, before any request is made
+for (const flag of ['--video', '--playlist']) {
+  const r = await new Promise((resolve) => {
+    const c = spawn(process.execPath, ['scripts/live-check.mjs', flag, 'https://www.youtube.com/watch?v=...'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    c.stderr.on('data', (d) => (out += d));
+    c.on('close', (code) => resolve({ code, out }));
+  });
+  assert.equal(r.code, 2);
+  assert.match(r.out, /still a placeholder/);
+}
 
 // a closed site: works with the code, stops without it
 await withServer({ closed: true }, async (port) => {
@@ -182,6 +204,7 @@ await withServer({ nocode: true }, async (port) => {
   });
   assert.equal(usage.code, 2);
   assert.match(usage.out, /Give a short video/);
+  assert.match(usage.out, /--playlist/);
 }
 
 console.log('LIVE CHECK SELF-TEST PASSED');

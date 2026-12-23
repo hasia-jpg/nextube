@@ -183,13 +183,16 @@ pnpm dev                              # frontend on :8443; the Vite proxy forwar
 
 ```powershell
 # start the server first (docker run ... or mvn spring-boot:run), then:
-node scripts/live-check.mjs --video "https://www.youtube.com/watch?v=..." --playlist "https://www.youtube.com/playlist?list=..."
+# run it from the repository root (the folder that contains `scripts`), not from `server`
+node scripts/live-check.mjs --playlist "https://www.youtube.com/playlist?list=LIST_ID"
+# or give a single video as well:  --video "https://www.youtube.com/watch?v=VIDEO_ID"
+# with only --playlist, the first video of the playlist is used for the single-video steps
 # a closed site:   add  --access YOUR-CODE
 # another server:  add  --server https://your-host      (or set NEXTUBE_URL)
 # skip steps:      --skip playlist,convert,transcript,code,events
 ```
 
-Use a short video with captions that you have the right to download, and a playlist of two or three short videos. The exit code is 1 when anything failed, so it also works as a deploy gate. A video with no code in it gives a WARN for the code extractor, not a failure. When something fails, the report includes the job's failure reason, its suggested fix and its last log lines; paste the whole output when asking for help.
+Use a short video with captions that you have the right to download, and a playlist of two or three short videos. Replace `LIST_ID` and `VIDEO_ID` with real values; the script stops with a message if a placeholder is left in. The exit code is 1 when anything failed, so it also works as a deploy gate. A video with no code in it gives a WARN for the code extractor, not a failure. When something fails, the report includes the job's failure reason, its suggested fix and its last log lines; paste the whole output when asking for help.
 
 The script itself is tested by `pnpm check:livecheck` (also run in CI), which runs it against a fake server that can be made to misbehave, so a check that passes is known to be able to fail.
 
