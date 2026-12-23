@@ -8,7 +8,7 @@ import { audioMegabytesPerMinute, buildConvertPayload, isAudioFormat, isMediaFil
 import { inspect, jobAction, getCookiesStatus, uploadCookies, deleteCookies, MAX_COOKIES_BYTES, watchJob, listJobFiles, deleteJob, serverUrl, ApiError, API_BASE, getAccessStatus, checkAccessCode } from '../node_modules/.cache/nextube-checks/lib/api.js';
 import { getAccessCode, setAccessCode, clearAccessCode, ACCESS_HEADER, ACCESS_REQUIRED_EVENT } from '../node_modules/.cache/nextube-checks/lib/access.js';
 import { getDefaultQuality, setDefaultQuality, getPreferredLanguages, setPreferredLanguages, isVideoQuality, DEFAULT_QUALITY } from '../node_modules/.cache/nextube-checks/lib/preferences.js';
-import { isPreviewable, decodePreview, fetchPreview, PREVIEW_LIMIT_BYTES, PREVIEW_MAX_FILE_BYTES } from '../node_modules/.cache/nextube-checks/lib/preview.js';
+import { isPreviewable, decodePreview, fetchPreview, findMatches, splitByMatches, MAX_MATCHES, PREVIEW_LIMIT_BYTES, PREVIEW_MAX_FILE_BYTES } from '../node_modules/.cache/nextube-checks/lib/preview.js';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
 const dto = (o = {}) => ({ id: 'a1', title: 'T', sourceType: 'Playlist', sourceUrl: 'u', formatLabel: 'f', progress: 37.56789,
@@ -384,6 +384,29 @@ assert.equal(timeLeft('nope', NOW), '');
   await assert.rejects(fetchPreview('/api/files/tok', 10), /could not send this file \(500\)/);
   globalThis.fetch = async () => { throw new TypeError('network down'); };
   await assert.rejects(fetchPreview('/api/files/tok', 10), /Could not reach the server/);
+}
+
+// ---- search inside a preview ----
+{
+  assert.deepEqual(findMatches('The cat sat. The CAT ran. concatenate', 'cat'), [4, 17, 29], 'case-insensitive, also inside words');
+  assert.deepEqual(findMatches('aaaa', 'aa'), [0, 2], 'matches do not overlap');
+  assert.deepEqual(findMatches('abc', ''), []);
+  assert.deepEqual(findMatches('abc', '   '), []);
+  assert.deepEqual(findMatches('abc', 'xyz'), []);
+  assert.deepEqual(findMatches('  hello world ', '  hello '), [2], 'the query is trimmed');
+  assert.deepEqual(findMatches('a.b a.b', '.'), [1, 5], 'characters that mean something in a pattern are plain text');
+  assert.deepEqual(findMatches('x(y)z', '(y)'), [1]);
+  assert.equal(findMatches('a '.repeat(5000), 'a').length, MAX_MATCHES, 'the number of matches is capped');
+  assert.deepEqual(findMatches('İstanbul istanbul', 'istanbul'), [9], 'text with a length-changing character is searched by exact case, with positions kept right');
+
+  const text = 'The cat sat. The CAT ran.';
+  const starts = findMatches(text, 'cat');
+  const segs = splitByMatches(text, starts, 3);
+  assert.equal(segs.map((x) => x.text).join(''), text, 'the pieces put back together are the original text');
+  assert.deepEqual(segs.filter((x) => x.match >= 0).map((x) => [x.text, x.match]), [['cat', 0], ['CAT', 1]]);
+  assert.deepEqual(splitByMatches('abc', [], 3), [{ text: 'abc', match: -1 }]);
+  assert.deepEqual(splitByMatches('abc', [0], 3), [{ text: 'abc', match: 0 }], 'a match that is the whole text');
+  assert.deepEqual(splitByMatches('', [], 3), []);
 }
 
 console.log('ALL CHECKS PASSED');

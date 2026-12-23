@@ -36,7 +36,7 @@ What is still missing or worth knowing:
 1. **Jobs are in memory, by design** (see "Decisions"). After a restart the job list is empty, so earlier results can no longer be reached; their files are removed about 15 minutes later by the orphan sweep.
 2. **"Skip already downloaded" now works per job.** The archive lives in the job's own folder, so it makes a retry or resume skip finished videos, but a new job for the same playlist downloads everything again.
 3. **Disk usage is measured by walking folders** when a job is created and when the clean-up runs. That is fine for a small server; a large one would keep a running total.
-4. Results of transcript, code and convert jobs are read from the Queue screen's Files panel. Text-like files (transcripts, subtitles, notes, code, CSV) have a **View** button that shows the first 200 KB inline, read with a range request, with Copy; there is no search or export yet.
+4. Results of transcript, code and convert jobs are read from the Queue screen's Files panel. Text-like files (transcripts, subtitles, notes, code, CSV) have a **View** button that shows the first 200 KB inline, read with a range request, with Copy and a search box (case-insensitive, previous/next, Enter and Shift+Enter, up to 1000 highlighted matches). Export is the Download link.
 5. The yt-dlp options behind the job limits (`--match-filters "duration <=? N & !is_live"`, `--max-downloads`, `--max-filesize`) were written from the yt-dlp documentation and have not been run against the real tool; see the check in `DEPLOYMENT.md`.
 
 ## Cookies (age-restricted and members-only videos)
@@ -65,7 +65,7 @@ Package `dev.nextube.transcripts`, no Spring and no processes, so it is fully un
 
 - **As a job:** `POST /api/jobs` with `"type": "transcript"`, `url` (the playlist, channel or video link, used for the title), `videoIds` (1 to 500 ids, repeats dropped, each 11 characters of `[A-Za-z0-9_-]`; also limited by `nextube.download.max-items` when that is set), optional `videoTitles` in the same order, and optional `transcript` settings `{formats, languages, anyLanguage, timestamps, combine, delayMillis, retries}`. It uses the same queue, limits, cookies copy, pause, resume, cancel, retry, live events, files, ZIP and clean-up as a download. `DownloadJob` and `NewJob` carry an optional transcript spec; `JobsConfig` runs `TranscriptRunner` when it is set. The job's `formatLabel` reads like `Transcript · MD/SRT`.
 - **When it ends:** at least one transcript made means the job completes (the `index.csv` lists the rest); none made means it fails. A block fails it with the rate-limit advice. Any other outcome fails with "No transcripts could be made: 2 no transcript, 1 unavailable." and advice that points at `index.csv`.
-- **Not done:** search inside the viewer (FR-19 asks for search, copy and export; copy and view are done). The operator proxy (`NEXTUBE_PROXY`) is done and applies to every yt-dlp call; resume continues from the start of the job but finished videos are `cached`.
+- **Viewer (FR-19):** view, search, copy and export (download) are done. The operator proxy (`NEXTUBE_PROXY`) is done and applies to every yt-dlp call; resume continues from the start of the job but finished videos are `cached`.
 - **Not tried with real YouTube.** The parser, language choice and runner have only met scripted yt-dlp output and hand-written samples. Run a real job (check 7 in `DEPLOYMENT.md`) before trusting rolling-caption handling.
 
 ## Access code (optional)

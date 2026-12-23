@@ -68,3 +68,50 @@ export async function fetchPreview(url: string, fileSize: number, signal?: Abort
   const cut = all.length > PREVIEW_LIMIT_BYTES ? all.subarray(0, PREVIEW_LIMIT_BYTES) : all;
   return decodePreview(cut, fileSize > cut.length);
 }
+
+/** More matches than this are not highlighted one by one; the count shows "1000+". */
+export const MAX_MATCHES = 1000;
+
+/**
+ * Where the query occurs in the text, ignoring case, without overlapping. An empty or all-space query has
+ * no matches. Stops at {@link MAX_MATCHES}.
+ */
+export function findMatches(text: string, query: string): number[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [];
+  const haystack = text.toLowerCase();
+  // Lower-casing changes the length of a few characters (such as "İ"), and then positions in the
+  // lower-cased copy would not line up with the original text. In that rare case the search falls back to
+  // matching the exact case, so that the highlighted pieces are always the right ones.
+  const aligned = haystack.length === text.length;
+  const source = aligned ? haystack : text;
+  const target = aligned ? needle : query.trim();
+  const starts: number[] = [];
+  let from = 0;
+  while (starts.length < MAX_MATCHES) {
+    const at = source.indexOf(target, from);
+    if (at < 0) break;
+    starts.push(at);
+    from = at + target.length;
+  }
+  return starts;
+}
+
+export interface Segment {
+  text: string;
+  /** The position of this piece in the list of matches, or -1 for text between matches. */
+  match: number;
+}
+
+/** Cuts the text into plain pieces and matched pieces, in order, so each can be drawn on its own. */
+export function splitByMatches(text: string, starts: readonly number[], length: number): Segment[] {
+  const segments: Segment[] = [];
+  let cursor = 0;
+  starts.forEach((start, index) => {
+    if (start > cursor) segments.push({ text: text.slice(cursor, start), match: -1 });
+    segments.push({ text: text.slice(start, start + length), match: index });
+    cursor = start + length;
+  });
+  if (cursor < text.length) segments.push({ text: text.slice(cursor), match: -1 });
+  return segments;
+}

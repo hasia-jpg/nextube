@@ -1,9 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Archive, Check, Copy, Download, Eye, RefreshCw, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Archive, Check, ChevronDown, ChevronUp, Copy, Download, Eye, RefreshCw, Search, X } from 'lucide-react';
 import { listJobFiles, serverUrl } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
 import type { JobFileDto, JobFilesDto } from '../../lib/jobs';
-import { fetchPreview, isPreviewable, PREVIEW_LIMIT_BYTES } from '../../lib/preview';
+import {
+  fetchPreview,
+  findMatches,
+  isPreviewable,
+  MAX_MATCHES,
+  PREVIEW_LIMIT_BYTES,
+  splitByMatches,
+} from '../../lib/preview';
 
 /** Download links last ten minutes on the server; refresh a little before that. */
 const REFRESH_MS = 8 * 60 * 1000;
@@ -29,6 +36,27 @@ export const JobFilesPanel: React.FC<JobFilesPanelProps> = ({ jobId }) => {
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [copied, setCopied] = useState(false);
   const previewAbort = useRef<AbortController | null>(null);
+  const [query, setQuery] = useState('');
+  const [current, setCurrent] = useState(0);
+  const activeMark = useRef<HTMLElement | null>(null);
+
+  const previewText = preview?.status === 'ready' ? preview.text : '';
+  const matches = useMemo(() => findMatches(previewText, query), [previewText, query]);
+  const segments = useMemo(
+    () => (matches.length > 0 ? splitByMatches(previewText, matches, query.trim().length) : []),
+    [previewText, matches, query],
+  );
+  const activeIndex = matches.length === 0 ? 0 : Math.min(current, matches.length - 1);
+
+  // keep the match being looked at in view
+  useEffect(() => {
+    activeMark.current?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex, matches]);
+
+  const stepMatch = (direction: 1 | -1) => {
+    if (matches.length === 0) return;
+    setCurrent((activeIndex + direction + matches.length) % matches.length);
+  };
 
   // leaving the panel (or opening another file) cancels a read that is still running
   useEffect(() => () => previewAbort.current?.abort(), []);
@@ -38,6 +66,8 @@ export const JobFilesPanel: React.FC<JobFilesPanelProps> = ({ jobId }) => {
     const controller = new AbortController();
     previewAbort.current = controller;
     setCopied(false);
+    setQuery('');
+    setCurrent(0);
     setPreview({ status: 'loading', file });
     fetchPreview(serverUrl(file.url), file.size, controller.signal)
       .then((result) => {
@@ -197,8 +227,80 @@ export const JobFilesPanel: React.FC<JobFilesPanelProps> = ({ jobId }) => {
                 {preview.status === 'error' && <p className="text-xs text-[var(--error)]">{preview.message}</p>}
                 {preview.status === 'ready' && (
                   <>
+                    <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+                      <label htmlFor={`preview-search-${preview.file.path}`} className="sr-only">
+                        Search in {preview.file.name}
+                      </label>
+                      <span className="relative">
+                        <Search
+                          className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--muted)]"
+                          aria-hidden="true"
+                        />
+                        <input
+                          id={`preview-search-${preview.file.path}`}
+                          type="search"
+                          value={query}
+                          onChange={(e) => {
+                            setQuery(e.target.value);
+                            setCurrent(0);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              stepMatch(e.shiftKey ? -1 : 1);
+                            }
+                          }}
+                          placeholder="Search"
+                          className="tn-input pl-7 pr-2 py-1 text-xs w-44"
+                        />
+                      </span>
+                      {query.trim() && (
+                        <span className="font-mono text-[var(--muted)]" aria-live="polite">
+                          {matches.length === 0
+                            ? 'No matches'
+                            : `${activeIndex + 1} of ${matches.length}${matches.length >= MAX_MATCHES ? '+' : ''}`}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => stepMatch(-1)}
+                        disabled={matches.length === 0}
+                        aria-label="Previous match"
+                        className="p-1 rounded text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                      >
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => stepMatch(1)}
+                        disabled={matches.length === 0}
+                        aria-label="Next match"
+                        className="p-1 rounded text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                      >
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                     <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs font-mono text-[var(--text)]">
-                      {preview.text}
+                      {segments.length === 0
+                        ? preview.text
+                        : segments.map((segment, i) =>
+                            segment.match < 0 ? (
+                              <React.Fragment key={i}>{segment.text}</React.Fragment>
+                            ) : (
+                              <mark
+                                key={i}
+                                ref={segment.match === activeIndex ? activeMark : undefined}
+                                className="rounded-sm text-[var(--text)]"
+                                style={{
+                                  background: `color-mix(in srgb, var(--accent) ${
+                                    segment.match === activeIndex ? 60 : 25
+                                  }%, transparent)`,
+                                }}
+                              >
+                                {segment.text}
+                              </mark>
+                            ),
+                          )}
                     </pre>
                     {preview.truncated && (
                       <p className="mt-2 text-[11px] text-[var(--muted)]">
