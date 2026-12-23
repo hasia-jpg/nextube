@@ -8,6 +8,7 @@ import { audioMegabytesPerMinute, buildConvertPayload, isAudioFormat, isMediaFil
 import { inspect, jobAction, getCookiesStatus, uploadCookies, deleteCookies, MAX_COOKIES_BYTES, watchJob, listJobFiles, deleteJob, serverUrl, ApiError, API_BASE, getAccessStatus, checkAccessCode } from '../node_modules/.cache/nextube-checks/lib/api.js';
 import { getAccessCode, setAccessCode, clearAccessCode, ACCESS_HEADER, ACCESS_REQUIRED_EVENT } from '../node_modules/.cache/nextube-checks/lib/access.js';
 import { getDefaultQuality, setDefaultQuality, getPreferredLanguages, setPreferredLanguages, isVideoQuality, DEFAULT_QUALITY } from '../node_modules/.cache/nextube-checks/lib/preferences.js';
+import { isPreviewable, decodePreview, fetchPreview, PREVIEW_LIMIT_BYTES, PREVIEW_MAX_FILE_BYTES } from '../node_modules/.cache/nextube-checks/lib/preview.js';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
 const dto = (o = {}) => ({ id: 'a1', title: 'T', sourceType: 'Playlist', sourceUrl: 'u', formatLabel: 'f', progress: 37.56789,
@@ -345,6 +346,44 @@ assert.equal(timeLeft('nope', NOW), '');
   assert.equal(getDefaultQuality(), '1080p');                              // blocked storage still works
   setDefaultQuality('Best'); setPreferredLanguages(['fr']);
   assert.deepEqual(getPreferredLanguages(), ['en', 'en-US']);
+}
+
+// ---- file preview ----
+{
+  assert.ok(isPreviewable('talk.en.txt', 1200) && isPreviewable('Main.JAVA', 10) && isPreviewable('index.csv', 500) && isPreviewable('a.srt', 1));
+  assert.ok(!isPreviewable('song.mp3', 1000) && !isPreviewable('noextension', 10) && !isPreviewable('x.txt.exe', 10) && !isPreviewable('archive.zip', 10));
+  assert.ok(!isPreviewable('empty.txt', 0), 'an empty file has nothing to show');
+  assert.ok(isPreviewable('big.txt', PREVIEW_MAX_FILE_BYTES) && !isPreviewable('big.txt', PREVIEW_MAX_FILE_BYTES + 1));
+
+  assert.deepEqual(decodePreview(new TextEncoder().encode('héllo ✓'), false), { text: 'héllo ✓', truncated: false });
+  assert.equal(decodePreview(new Uint8Array([0xef, 0xbb, 0xbf, 0x68, 0x69]), false).text, 'hi', 'a byte-order mark is dropped');
+  const cutInsideACharacter = new TextEncoder().encode('ab✓').subarray(0, 4);       // 2 bytes of the 3-byte check mark
+  assert.deepEqual(decodePreview(cutInsideACharacter, true), { text: 'ab', truncated: true });
+  assert.equal(decodePreview(cutInsideACharacter, false).text.endsWith('\uFFFD'), true, 'only a truncated file loses the broken character');
+
+  // the request asks for the first part only, and understands a range reply
+  let sent;
+  const reply = (status, body) => async (url, init) => { sent = { url, init }; return { status, ok: status < 400, arrayBuffer: async () => body }; };
+  globalThis.fetch = reply(206, new TextEncoder().encode('hello transcript').buffer);
+  const small = await fetchPreview('/api/files/tok', 16);
+  assert.equal(sent.url, '/api/files/tok');
+  assert.equal(sent.init.headers.Range, `bytes=0-${PREVIEW_LIMIT_BYTES - 1}`);
+  assert.deepEqual(small, { text: 'hello transcript', truncated: false });
+  assert.equal((await fetchPreview('/api/files/tok', 900000)).truncated, true, 'the file is longer than what came back');
+
+  // a server that ignores the range and sends everything is cut at the limit
+  globalThis.fetch = reply(200, new TextEncoder().encode('x'.repeat(PREVIEW_LIMIT_BYTES + 500)).buffer);
+  const long = await fetchPreview('/api/files/tok', PREVIEW_LIMIT_BYTES + 500);
+  assert.equal(long.text.length, PREVIEW_LIMIT_BYTES);
+  assert.equal(long.truncated, true);
+
+  // errors become readable messages
+  globalThis.fetch = reply(403, new ArrayBuffer(0));
+  await assert.rejects(fetchPreview('/api/files/tok', 10), /no longer available/);
+  globalThis.fetch = reply(500, new ArrayBuffer(0));
+  await assert.rejects(fetchPreview('/api/files/tok', 10), /could not send this file \(500\)/);
+  globalThis.fetch = async () => { throw new TypeError('network down'); };
+  await assert.rejects(fetchPreview('/api/files/tok', 10), /Could not reach the server/);
 }
 
 console.log('ALL CHECKS PASSED');

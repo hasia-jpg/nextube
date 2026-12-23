@@ -51,11 +51,11 @@ nextube/
 | Landing | Intro, link field, feature grid, terminal demo | Sets `noindex` in `.figma/make/site.json`; remove that before a public launch |
 | Dashboard | Stats, active jobs, recent library, tools status chip | FR-41 (display only) |
 | Download | FR-5 to FR-12, FR-14: quality (Best to 360p), audio MP3/M4A, subtitles, range, since-date, Shorts/Live, speed limit, retry passes, skip downloaded, chapters and tags | Playlist table is mock data |
-| Transcripts | FR-15 to FR-19, FR-21 | Connected (create job). Pick videos, languages, formats, timestamps, combined file, delay, retries. Results are read from the job's files in the Queue; there is no in-browser viewer and no proxy field |
+| Transcripts | FR-15 to FR-19, FR-21 | Connected (create job). Pick videos, languages, formats, timestamps, combined file, delay, retries. Results are read from the job's files in the Queue; there is no proxy field (it is a server setting). The Files panel has a **View** button for text files (first 200 KB, plain text, Copy; logic in `src/lib/preview.ts`). |
 | Code Extractor | FR-22 to FR-25, FR-27 | Connected (create job). Pick videos, language, wrap in class, comment search, minimum lines, delay, retries. Results are read from the job's files in the Queue; repository ZIP downloads (FR-26) are not built |
 | Convert | FR-29, FR-30 | Connected (create job). Choose a finished job, tick its audio and video files, pick MP3, M4A, MP4 or WebM and the bitrate or quality. Upload of local files (FR-31) is not built |
 | Queue | FR-34: states, progress, speed, ETA, pause, resume, cancel, logs, failure reason and fix | |
-| Settings | FR-39, FR-40, FR-41: defaults, cookies, proxy, theme, yt-dlp and ffmpeg status | |
+| Settings | FR-39, FR-40, FR-41: defaults, cookies, theme, yt-dlp and ffmpeg status | Connected. Default quality and transcript languages are saved in the browser and fill in the starting values of the Download and Transcripts screens. The proxy is a server setting (`NEXTUBE_PROXY`), not a visitor setting. |
 | Auth modal | FR-38 (email form) | Not wired to anything |
 | Design System | Reference page for tokens and components | Reachable by route `design-system` only; hide it in production |
 
@@ -92,7 +92,8 @@ Replace the mock data and simulated behaviour one area at a time. Each row names
 | `MOCK_CODE_ITEMS` | Mock snippets and repos | Code-extract job, then `GET /api/code/{video_id}` |
 | `INITIAL_HISTORY` | Mock list | `GET /api/history` |
 | Settings: cookies, tool status | Connected | `GET`, `PUT`, `DELETE /api/cookies`, `GET /api/system/status` |
-| Settings: proxy, defaults, notifications | Local state only | not planned yet |
+| Settings: defaults | Saved in this browser (`src/lib/preferences.ts`) | no server side needed |
+| Settings: proxy, notifications | Removed (they could not work for a visitor) | proxy is `NEXTUBE_PROXY`; no email system exists |
 | `AuthModal` | Form only | `POST /api/auth/signup`, `login`; `GET /api/auth/me` |
 
 Suggested order of work:

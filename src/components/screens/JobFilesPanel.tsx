@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { Archive, Download, RefreshCw } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Archive, Check, Copy, Download, Eye, RefreshCw, X } from 'lucide-react';
 import { listJobFiles, serverUrl } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
-import type { JobFilesDto } from '../../lib/jobs';
+import type { JobFileDto, JobFilesDto } from '../../lib/jobs';
+import { fetchPreview, isPreviewable, PREVIEW_LIMIT_BYTES } from '../../lib/preview';
 
 /** Download links last ten minutes on the server; refresh a little before that. */
 const REFRESH_MS = 8 * 60 * 1000;
@@ -12,6 +13,11 @@ type LoadState =
   | { status: 'ready'; data: JobFilesDto }
   | { status: 'error'; message: string };
 
+type PreviewState =
+  | { status: 'loading'; file: JobFileDto }
+  | { status: 'ready'; file: JobFileDto; text: string; truncated: boolean }
+  | { status: 'error'; file: JobFileDto; message: string };
+
 interface JobFilesPanelProps {
   jobId: string;
 }
@@ -20,6 +26,48 @@ interface JobFilesPanelProps {
 export const JobFilesPanel: React.FC<JobFilesPanelProps> = ({ jobId }) => {
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [reloadCount, setReloadCount] = useState(0);
+  const [preview, setPreview] = useState<PreviewState | null>(null);
+  const [copied, setCopied] = useState(false);
+  const previewAbort = useRef<AbortController | null>(null);
+
+  // leaving the panel (or opening another file) cancels a read that is still running
+  useEffect(() => () => previewAbort.current?.abort(), []);
+
+  const openPreview = (file: JobFileDto) => {
+    previewAbort.current?.abort();
+    const controller = new AbortController();
+    previewAbort.current = controller;
+    setCopied(false);
+    setPreview({ status: 'loading', file });
+    fetchPreview(serverUrl(file.url), file.size, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setPreview({ status: 'ready', file, ...result });
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setPreview({
+          status: 'error',
+          file,
+          message: error instanceof Error ? error.message : 'Could not read this file.',
+        });
+      });
+  };
+
+  const closePreview = () => {
+    previewAbort.current?.abort();
+    setPreview(null);
+  };
+
+  const copyPreview = async () => {
+    if (preview?.status !== 'ready') return;
+    try {
+      await navigator.clipboard.writeText(preview.text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // clipboard blocked: the text can still be selected by hand
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -94,6 +142,16 @@ export const JobFilesPanel: React.FC<JobFilesPanelProps> = ({ jobId }) => {
                 </span>
                 <span className="flex items-center gap-3 shrink-0">
                   <span className="font-mono text-[var(--muted)]">{formatBytes(file.size)}</span>
+                  {isPreviewable(file.name, file.size) && (
+                    <button
+                      type="button"
+                      onClick={() => openPreview(file)}
+                      aria-label={`View ${file.name}`}
+                      className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" /> View
+                    </button>
+                  )}
                   <a
                     href={serverUrl(file.url)}
                     className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
@@ -104,6 +162,55 @@ export const JobFilesPanel: React.FC<JobFilesPanelProps> = ({ jobId }) => {
               </li>
             ))}
           </ul>
+          {preview && (
+            <section
+              aria-label={`Preview of ${preview.file.name}`}
+              className="rounded-lg border border-[var(--border)] bg-[var(--surface)]"
+            >
+              <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[var(--border)] text-xs">
+                <span className="min-w-0 truncate font-medium" title={preview.file.name}>
+                  {preview.file.name}
+                </span>
+                <span className="flex items-center gap-3 shrink-0">
+                  {preview.status === 'ready' && (
+                    <button
+                      type="button"
+                      onClick={copyPreview}
+                      className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline cursor-pointer"
+                    >
+                      {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copied ? 'Copied' : 'Copy'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={closePreview}
+                    aria-label="Close preview"
+                    className="inline-flex items-center gap-1 text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" /> Close
+                  </button>
+                </span>
+              </div>
+              <div className="p-3" aria-live="polite">
+                {preview.status === 'loading' && <p className="text-xs text-[var(--muted)]">Reading…</p>}
+                {preview.status === 'error' && <p className="text-xs text-[var(--error)]">{preview.message}</p>}
+                {preview.status === 'ready' && (
+                  <>
+                    <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs font-mono text-[var(--text)]">
+                      {preview.text}
+                    </pre>
+                    {preview.truncated && (
+                      <p className="mt-2 text-[11px] text-[var(--muted)]">
+                        Showing the first {formatBytes(PREVIEW_LIMIT_BYTES)} of {formatBytes(preview.file.size)}. Download
+                        the file to read the rest.
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+            </section>
+          )}
           <p className="text-[11px] text-[var(--muted)]">
             Files are deleted automatically after a day. Download what you want to keep.
           </p>

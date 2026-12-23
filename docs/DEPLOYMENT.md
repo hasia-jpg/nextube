@@ -13,7 +13,7 @@ The browser only ever talks to the Vercel address. A rewrite in `vercel.json` fo
 
 1. **Results are delivered, then deleted.** Finished downloads appear in the Queue screen's Files panel with a download link for each file and one for everything as a ZIP. Links work for 10 minutes and the panel renews them. Each visitor's files are kept apart (see "Files" in `BACKEND.md`) and are deleted 24 hours after the job finishes, or sooner when the disk is full.
 2. **There are no accounts, by design.** Unless you set an access code (below), the app is open to everyone. Each browser gets an anonymous id and sees only its own jobs and files. Limits keep one visitor from using up the server: 3 unfinished downloads each, 100 videos, 1 GiB per file and 2 GiB per job, 3 GiB of stored files each and 20 GiB overall, and per address 30 link lookups and 10 new jobs a minute. This is damage limitation, not authentication: anyone can still use your bandwidth up to those limits. The per-address limits also need `NEXTUBE_TRUST_FORWARDED_FOR=true` behind Vercel (below), or every visitor counts as one address.
-3. **YouTube often blocks cloud servers.** Requests from data-centre addresses commonly fail with "not a bot" or HTTP 429. The cookies upload (Settings) helps with age-restricted and some blocked videos, but a per-job proxy is not built yet. A deployment may work for a while and then stop. Your own computer rarely has this problem.
+3. **YouTube often blocks cloud servers.** Requests from data-centre addresses commonly fail with "not a bot" or HTTP 429. Two things help: the cookies upload (Settings), which also covers the link preview, and the operator setting `NEXTUBE_PROXY`, which sends every yt-dlp call out through another address. A deployment may still work for a while and then stop. Your own computer or home connection rarely has this problem, which is why "Where to run the backend" below starts there.
 4. **Jobs live in memory, by design** (see "Decisions" in `BACKEND.md`). After a restart or deploy the queue is empty, downloads in progress stop, and earlier results can no longer be reached. Run one backend instance only; two would each have their own queue.
 5. **A persistent volume is not needed.** Files are only useful for 24 hours and cannot be reached after a restart anyway. If you do mount a volume, the clean-up still removes leftovers 15 minutes after a restart and keeps the total within the limits above. Make sure the disk is larger than `NEXTUBE_MAX_TOTAL_BYTES`, or it can fill before the cap is reached.
 6. **You are the host of what people download.** An open service that fetches YouTube videos for strangers raises questions about YouTube's terms and about copyright, and the files sit on your disk, even if only for a day. I am not a lawyer; check the rules that apply to you before you publish the address.
@@ -63,8 +63,30 @@ The image is built from `server/Dockerfile`. It installs yt-dlp and Deno as the 
 | `NEXTUBE_MAX_FILE_SIZE_BYTES` | 1073741824 (1 GiB) | One file |
 | `NEXTUBE_MAX_DURATION_SECONDS` | 14400 (4 h) | One video; live streams are skipped |
 | `NEXTUBE_MAX_JOB_BYTES` | 2147483648 (2 GiB) | Everything one job writes |
+| `NEXTUBE_PROXY` | empty (none) | A proxy for every yt-dlp call, such as `http://user:pass@host:port` or `socks5://host:1080`. For when YouTube blocks the server's own address. Restart after changing it |
 | `NEXTUBE_ACCESS_CODE` | empty (open) | Closes the site: every API call needs this code, and the page asks for it first. See "Closing the site" below |
 | `NEXTUBE_TRUST_FORWARDED_FOR` | `false` | Set to `true` when the backend sits behind Vercel or another proxy you control, so the per-address limits count each visitor instead of the proxy. Never set it if clients can reach the backend directly: they could send any address and slip past the limit |
+
+## Where to run the backend
+
+The frontend is a static site, so Vercel is fine for it. The backend is the part YouTube judges by its network address, so where it runs matters more than which company hosts it.
+
+| Option | YouTube blocking | Cost and effort | Good for |
+|---|---|---|---|
+| **Your own computer or a home server**, reached through a Cloudflare Tunnel | Lowest: a home address is rarely blocked | Free; the machine must stay on, and your upload speed is the limit | Trying it with other people, a small private group |
+| **A cloud container host or VPS** (Fly.io, Railway, Render, a VPS) | Highest: data-centre addresses are often refused with "not a bot" or HTTP 429 | A few dollars a month; easiest to keep running | A closed site (access code) used by people you know, ideally with `NEXTUBE_PROXY` set to a residential or rotating proxy you pay for |
+| **Cloud host + proxy** | Depends on the proxy; the proxy's own rules and price apply | Proxy fee on top; traffic goes through it | Anything public-facing that must stay up |
+
+Whichever you choose, set `NEXTUBE_DOWNLOAD_SECRET`, set `NEXTUBE_TRUST_FORWARDED_FOR=true` only when the backend is reachable *only* through Vercel or the tunnel, and consider `NEXTUBE_ACCESS_CODE` before publishing the address.
+
+**Home computer plus a Cloudflare Tunnel (a first deployment worth trying).** The tunnel gives your local backend a public HTTPS address without opening a port on your router.
+
+1. Run the backend: `docker compose up --build -d`. Check it with `curl http://localhost:8080/api/system/status`.
+2. Install `cloudflared` (Cloudflare's tunnel program) and, for a quick test, run `cloudflared tunnel --url http://localhost:8080`. It prints a temporary `https://....trycloudflare.com` address. That address changes every time, so it is for testing only; a permanent address needs a free Cloudflare account and a domain you own (see Cloudflare's "Create a tunnel" guide).
+3. Put that address in the `destination` of the rewrite in `vercel.json` (section 2), deploy the frontend, then run the live check against the public site with `--server https://your-site`.
+4. Keep the computer awake and Docker running; if it restarts, the queue is empty (see "Read this first").
+
+Use short videos you have the right to download while testing, and read the legal note at the top before you share the address with anyone.
 
 ## 2. Point Vercel at the backend
 
