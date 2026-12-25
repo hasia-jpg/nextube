@@ -78,9 +78,16 @@ public final class CodeRunner {
     private final CommandExecutor executor;
     private final Function<String, Map<?, ?>> jsonParser;
     private final Sleeper sleeper;
+    private final RepoFetcher repoFetcher;
 
     public CodeRunner(String ytDlpPath, CommandExecutor executor, Function<String, Map<?, ?>> jsonParser,
                       Sleeper sleeper) {
+        this(ytDlpPath, executor, jsonParser, sleeper, new GitHubZipFetcher());
+    }
+
+    CodeRunner(String ytDlpPath, CommandExecutor executor, Function<String, Map<?, ?>> jsonParser,
+               Sleeper sleeper, RepoFetcher repoFetcher) {
+        this.repoFetcher = repoFetcher;
         this.ytDlpPath = ytDlpPath;
         this.executor = executor;
         this.jsonParser = jsonParser;
@@ -178,6 +185,9 @@ public final class CodeRunner {
         }
 
         write(filesDir, "index.csv", CodeIndex.csv(entries));
+        if (options.downloadRepos()) {
+            RepoDownloads.fetchAll(entries, filesDir, repoFetcher, ctx);
+        }
         ctx.progress(99.9, "", "");
         if (blocked && withFiles == 0) {
             throw new DownloadFailedException(ReasonCode.BLOCKED,

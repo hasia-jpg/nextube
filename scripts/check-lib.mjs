@@ -447,4 +447,12 @@ assert.equal(timeLeft('nope', NOW), '');
   setDefaultAudio('MP3'); setDefaultSubtitleLanguages(['de']); setDefaultTranscriptFormats(['JSON']);   // must not throw
 }
 
+// ---- repository download option ----
+{
+  const form = { source: { url: 'u', title: 't', thumbnail: '' }, videos: [{ id: 'a', title: 'A' }], language: 'auto', wrapInClass: true, searchComments: true, minLines: '', delayMs: '', retries: '' };
+  assert.equal('downloadRepos' in buildCodePayload(form).code, false, 'off by default: nothing extra is sent');
+  assert.equal('downloadRepos' in buildCodePayload({ ...form, downloadRepos: false }).code, false);
+  assert.equal(buildCodePayload({ ...form, downloadRepos: true }).code.downloadRepos, true);
+}
+
 console.log('ALL CHECKS PASSED');

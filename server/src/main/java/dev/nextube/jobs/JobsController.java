@@ -96,7 +96,7 @@ public class JobsController {
 
     /** The settings of a code job; anything left out takes the default (see {@link CodeOptions}). */
     public record CodeSettings(String language, Boolean wrapInClass, Boolean searchComments, Integer minCodeLines,
-                               Integer delayMillis, Integer retries) {
+                               Integer delayMillis, Integer retries, Boolean downloadRepos) {
     }
 
     /** The settings of a transcript job; anything left out takes the default (see {@link TranscriptOptions}). */
@@ -248,7 +248,7 @@ public class JobsController {
         CodeOptions options = c == null
                 ? CodeOptions.defaults()
                 : CodeOptions.of(c.language(), c.wrapInClass(), c.searchComments(), c.minCodeLines(), c.delayMillis(),
-                        c.retries());
+                        c.retries(), c.downloadRepos());
 
         List<String> titles = request.videoTitles() == null ? List.of() : request.videoTitles();
         java.util.Map<String, String> titleById = new java.util.HashMap<>();

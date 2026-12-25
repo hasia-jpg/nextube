@@ -19,6 +19,7 @@ export const CodeExtractorScreen: React.FC<CodeExtractorScreenProps> = ({ url, o
   const [language, setLanguage] = useState('auto');
   const [wrapInClass, setWrapInClass] = useState(true);
   const [searchComments, setSearchComments] = useState(true);
+  const [downloadRepos, setDownloadRepos] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [minLines, setMinLines] = useState('2');
   const [delayMs, setDelayMs] = useState('350');
@@ -40,6 +41,7 @@ export const CodeExtractorScreen: React.FC<CodeExtractorScreenProps> = ({ url, o
           language,
           wrapInClass,
           searchComments,
+          downloadRepos,
           minLines,
           delayMs,
           retries,
@@ -141,6 +143,11 @@ export const CodeExtractorScreen: React.FC<CodeExtractorScreenProps> = ({ url, o
               label="Wrap Java snippets in a class so they compile"
               checked={wrapInClass}
               onChange={setWrapInClass}
+            />
+            <Toggle
+              label="Download linked GitHub repositories (public, up to 10, 50 MB each)"
+              checked={downloadRepos}
+              onChange={setDownloadRepos}
             />
           </div>
 

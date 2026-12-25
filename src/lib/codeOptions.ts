@@ -9,6 +9,8 @@ export interface CodeFormState {
   language: string;
   wrapInClass: boolean;
   searchComments: boolean;
+  /** Also save the linked public GitHub repositories as ZIP files. Off unless the person ticks it. */
+  downloadRepos?: boolean;
   /** Text from the input boxes; anything that is not a whole number is left to the server's default. */
   minLines: string;
   delayMs: string;
@@ -44,6 +46,7 @@ export function buildCodePayload(form: CodeFormState): CreateJobPayload {
       language: CODE_LANGUAGES.some((l) => l.value === form.language) ? form.language : 'auto',
       wrapInClass: form.wrapInClass,
       searchComments: form.searchComments,
+      ...(form.downloadRepos ? { downloadRepos: true } : {}),
       ...(minCodeLines !== undefined ? { minCodeLines } : {}),
       ...(delayMillis !== undefined ? { delayMillis } : {}),
       ...(retries !== undefined ? { retries } : {}),

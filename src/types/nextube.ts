@@ -99,6 +99,7 @@ export interface CodeSettingsPayload {
   language?: string;
   wrapInClass?: boolean;
   searchComments?: boolean;
+  downloadRepos?: boolean;
   minCodeLines?: number;
   delayMillis?: number;
   retries?: number;
