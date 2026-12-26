@@ -155,7 +155,7 @@ This is a shared password, not a login: it keeps strangers out, but anyone you g
 `vercel.json` sends a Content-Security-Policy, HSTS, `X-Frame-Options: DENY`, `nosniff`, a referrer policy and a permissions policy with every page. The policy lets the page load only its own files (the fonts are bundled, so no font host is contacted), and YouTube thumbnails (`*.ytimg.com`), and lets it talk only to its own site (the `/api` rewrite), so a script injected into the page cannot send data anywhere else.
 
 - The one inline script in `index.html` (it applies the saved theme before first paint) is allowed by its hash. If you edit that script, run `pnpm build && pnpm check:csp`; it prints the new hash to paste into `script-src`. CI runs the same check.
-- If you add a new outside source (another font host, another image site), add it to the matching directive, or the browser will block it silently. The page loads no photos from other sites; the landing page background is plain CSS, and `pnpm check:csp` fails if an Unsplash image or a Google font link reappears.
+- If you add a new outside source (another font host, another image site), add it to the matching directive, or the browser will block it silently. The page loads no photos from other sites; the landing page photo is a file in the project, and `pnpm check:csp` fails if an Unsplash image or a Google font link reappears.
 - The headers apply to pages served by Vercel. If you serve the frontend elsewhere, set the same headers there.
 
 ## If the live progress stalls, or large uploads are cut off, on Vercel
