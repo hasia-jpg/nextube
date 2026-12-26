@@ -33,6 +33,8 @@ class SmallCoreTest {
         assertEquals(ReasonCode.BLOCKED, YtDlpErrors.classify("ERROR: unable to download: HTTP Error 429: Too Many Requests"));
         assertEquals(ReasonCode.BLOCKED, YtDlpErrors.classify("ERROR: Sign in to confirm you\u2019re not a bot"));
         assertEquals(ReasonCode.UNAVAILABLE, YtDlpErrors.classify("ERROR: [youtube] x: Video unavailable"));
+        assertEquals(ReasonCode.UNAVAILABLE,
+                YtDlpErrors.classify("ERROR: [youtube] x: This video is unavailable"));
         assertEquals(ReasonCode.UNAVAILABLE, YtDlpErrors.classify("This video has been removed by the uploader"));
         assertEquals(ReasonCode.ERROR, YtDlpErrors.classify("something odd"));
         assertEquals(ReasonCode.ERROR, YtDlpErrors.classify(""));
@@ -51,6 +53,8 @@ class SmallCoreTest {
         assertEquals("2.1.4", ToolVersions.deno("deno 2.1.4 (stable, release, x86_64-pc-windows-msvc)\nv8 13.0.245.12\ntypescript 5.6.2"));
         assertNull(ToolVersions.deno("not deno"));
         assertNull(ToolVersions.deno(null));
+        assertEquals("5.3.4", ToolVersions.tesseract("tesseract 5.3.4\n leptonica-1.82.0"));
+        assertEquals("5.4.0", ToolVersions.tesseract("tesseract v5.4.0.20240606\n").substring(0, 5));
     }
 
     @Test

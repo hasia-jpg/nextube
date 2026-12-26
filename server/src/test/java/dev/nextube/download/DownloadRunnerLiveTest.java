@@ -49,7 +49,7 @@ class DownloadRunnerLiveTest {
             }
         };
         DownloadOptions options = new DownloadOptions(null, true, "mp3", null, null, null, null, null, 1,
-                null, null, 1, 1, null, null, null);
+                null, null, 1, 1, null, null, null, null);
         new DownloadRunner("yt-dlp", new StreamingProcess())
                 .run(new DownloadJob(PLAYLIST, "Live test", options), ctx, data, null, null);
 

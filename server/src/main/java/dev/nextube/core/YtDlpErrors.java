@@ -27,7 +27,8 @@ public final class YtDlpErrors {
                 || text.contains("not a bot") || text.contains("http error 403")) {
             return ReasonCode.BLOCKED;
         }
-        if (text.contains("video unavailable") || text.contains("has been removed")
+        if (text.contains("video unavailable") || text.contains("video is unavailable")
+                || text.contains("has been removed")
                 || text.contains("this video is not available") || text.contains("does not exist")
                 || text.contains("account associated with this video has been terminated")) {
             return ReasonCode.UNAVAILABLE;

@@ -27,7 +27,7 @@ class DownloadArgsTest {
 
     private static DownloadOptions withAudio(boolean audioOnly, String audioFormat, List<String> langs) {
         return new DownloadOptions(null, audioOnly, audioFormat, langs, null, null, null, null, null,
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null);
     }
 
     @Test
@@ -49,7 +49,7 @@ class DownloadArgsTest {
     @Test
     void playlistWithSubsAndEmbeds() {
         DownloadOptions o = new DownloadOptions("720p", null, null, List.of("en", "es"), false, true, true,
-                "2M", null, null, null, 3, 10, null, null, null);
+                "2M", null, null, null, 3, 10, null, null, null, null);
         List<String> a = DownloadArgs.build(o, Kind.PLAYLIST, "Bro Code: Java", BASE,
                 Path.of("/data/archive/PL1.txt"), null, null);
         assertEquals("bv*[height<=720]+ba/b[height<=720]", valueOf(a, "-f"));
@@ -69,20 +69,39 @@ class DownloadArgsTest {
     }
 
     @Test
+    void coverArtAndTagsAreSeparate() {
+        List<String> coverOnly = build(embeds(false, true), Kind.VIDEO, "x");
+        assertTrue(coverOnly.contains("--embed-thumbnail"));
+        assertFalse(coverOnly.contains("--embed-metadata"));
+
+        List<String> tagsOnly = build(embeds(true, false), Kind.VIDEO, "x");
+        assertFalse(tagsOnly.contains("--embed-thumbnail"));
+        assertTrue(tagsOnly.contains("--embed-metadata"));
+
+        // a client that does not know embedCover keeps getting both
+        assertTrue(build(embeds(true, null), Kind.VIDEO, "x").contains("--embed-thumbnail"));
+    }
+
+    private static DownloadOptions embeds(Boolean tags, Boolean cover) {
+        return new DownloadOptions(null, null, null, null, null, null, tags, null, null, null, null, null, null,
+                null, null, null, cover);
+    }
+
+    @Test
     void autoSubsFollowTheOption() {
         DownloadOptions o = new DownloadOptions(null, null, null, List.of("en"), null, null, null, null,
-                null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null);
         assertTrue(build(o, Kind.VIDEO, "x").contains("--write-auto-subs"));
     }
 
     @Test
     void openEndedRangeOnlyForPlaylists() {
         DownloadOptions o = new DownloadOptions(null, null, null, null, null, null, null, null, null,
-                null, null, 5, null, null, null, null);
+                null, null, 5, null, null, null, null, null);
         assertEquals("5-", valueOf(build(o, Kind.PLAYLIST, "x"), "--playlist-items"));
         assertFalse(build(o, Kind.VIDEO, "x").contains("--playlist-items"));
         DownloadOptions endOnly = new DownloadOptions(null, null, null, null, null, null, null, null,
-                null, null, null, null, 8, null, null, null);
+                null, null, null, null, 8, null, null, null, null);
         assertEquals("1-8", valueOf(build(endOnly, Kind.CHANNEL, "x"), "--playlist-items"));
     }
 
@@ -100,17 +119,17 @@ class DownloadArgsTest {
     @Test
     void selectedIdsBecomeOneMatchFilter() {
         DownloadOptions o = new DownloadOptions(null, null, null, null, null, null, null, null, null,
-                null, List.of("a", "b-2"), null, null, null, null, null);
+                null, List.of("a", "b-2"), null, null, null, null, null, null);
         assertEquals("id ~= \"^(?:a|b-2)$\"", valueOf(build(o, Kind.PLAYLIST, "x"), "--match-filters"));
         DownloadOptions none = new DownloadOptions(null, null, null, null, null, null, null, null, null,
-                null, List.of(), null, null, null, null, null);
+                null, List.of(), null, null, null, null, null, null);
         assertFalse(build(none, Kind.PLAYLIST, "x").contains("--match-filters"));
     }
 
     @Test
     void sinceDateBecomesDateAfter() {
         DownloadOptions o = new DownloadOptions(null, null, null, null, null, null, null, null, null,
-                null, null, null, null, "2026-03-07", null, null);
+                null, null, null, null, "2026-03-07", null, null, null);
         assertEquals("20260307", valueOf(build(o, Kind.CHANNEL, "x"), "--dateafter"));
     }
 
@@ -129,7 +148,7 @@ class DownloadArgsTest {
     @Test
     void skipDownloadedOffAndExtras() {
         DownloadOptions o = new DownloadOptions(null, null, null, null, null, null, null, null, null,
-                false, null, null, null, null, null, null);
+                false, null, null, null, null, null, null, null);
         List<String> a = DownloadArgs.build(o, Kind.VIDEO, "x", BASE, Path.of("/a.txt"),
                 Path.of("/c.txt"), "socks5://p:1");
         assertFalse(a.contains("--download-archive"));
@@ -167,7 +186,7 @@ class DownloadArgsTest {
         assertEquals(3, (int) o.retryPasses());
         assertTrue(o.skipDownloaded());
         assertEquals("1080p · MP4", new DownloadOptions("1080p", null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null).formatLabel());
+                null, null, null, null, null, null, null, null, null).formatLabel());
     }
 
     /** Builds options from a list of 16 values in record order; null means "not sent". */
@@ -175,7 +194,7 @@ class DownloadArgsTest {
         return new DownloadOptions((String) v[0], (Boolean) v[1], (String) v[2], (List<String>) v[3],
                 (Boolean) v[4], (Boolean) v[5], (Boolean) v[6], (String) v[7], (Integer) v[8],
                 (Boolean) v[9], (List<String>) v[10], (Integer) v[11], (Integer) v[12], (String) v[13],
-                (Boolean) v[14], (Boolean) v[15]);
+                (Boolean) v[14], (Boolean) v[15], null);
     }
 
     private static void rejected(String why, Runnable construct) {
@@ -223,7 +242,7 @@ class DownloadArgsTest {
     void limitsAddCapsAndShareOneMatchFilterWithTheSelection() {
         DownloadLimits limits = new DownloadLimits(100, 1_073_741_824L, 7200, 0);
         DownloadOptions withIds = new DownloadOptions(null, null, null, null, null, null, null, null, null,
-                null, List.of("a", "b"), null, null, null, null, null);
+                null, List.of("a", "b"), null, null, null, null, null, null);
         List<String> a = DownloadArgs.build(withIds, Kind.PLAYLIST, "x", BASE, null, null, null, limits);
         assertEquals("id ~= \"^(?:a|b)$\" & duration <=? 7200 & !is_live", valueOf(a, "--match-filters"));
         assertEquals(1, a.stream().filter("--match-filters"::equals).count()); // never two flags: they would be OR

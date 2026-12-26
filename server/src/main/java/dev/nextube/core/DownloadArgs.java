@@ -83,6 +83,8 @@ public final class DownloadArgs {
         }
         if (o.embedTags()) {
             a.add("--embed-metadata");
+        }
+        if (o.embedCover()) {
             a.add("--embed-thumbnail");
         }
 

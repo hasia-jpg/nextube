@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
  * @param subtitleLangs   up to 10 language codes of 2 to 8 characters
  * @param includeAutoSubs also fetch auto-generated subtitles
  * @param embedChapters   write chapter markers into the file
- * @param embedTags       write metadata and the thumbnail into the file
+ * @param embedTags       write the title, channel and other metadata into the file
  * @param speedLimit      e.g. 500K or 2M; null means no limit
  * @param retryPasses     1 to 10 passes over the items that failed
  * @param skipDownloaded  use the archive file to skip what was downloaded before
@@ -29,6 +29,7 @@ import java.util.regex.Pattern;
  * @param sinceDate       {@code YYYY-MM-DD}; only videos uploaded on or after it, may be null
  * @param includeShorts   include the Shorts tab of a channel
  * @param includeLive     include the live tab of a channel
+ * @param embedCover      write the thumbnail into the file as cover art; follows embedTags when not sent
  */
 public record DownloadOptions(
         String quality,
@@ -46,7 +47,8 @@ public record DownloadOptions(
         Integer rangeEnd,
         String sinceDate,
         Boolean includeShorts,
-        Boolean includeLive) {
+        Boolean includeLive,
+        Boolean embedCover) {
 
     public static final int MAX_SUBTITLE_LANGS = 10;
     public static final int MAX_SELECTED_IDS = 2000;
@@ -78,6 +80,7 @@ public record DownloadOptions(
         includeAutoSubs = includeAutoSubs == null || includeAutoSubs;
         embedChapters = embedChapters != null && embedChapters;
         embedTags = embedTags != null && embedTags;
+        embedCover = embedCover == null ? embedTags : embedCover;
         if (speedLimit != null && speedLimit.isBlank()) {
             speedLimit = null;
         }
@@ -121,7 +124,7 @@ public record DownloadOptions(
     /** All defaults, the same as sending {@code {}}. */
     public static DownloadOptions defaults() {
         return new DownloadOptions(null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null);
     }
 
     /** Short text for job cards. */

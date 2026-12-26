@@ -138,7 +138,7 @@ class DownloadRunnerTest {
                 .pass(1, "WARNING: still failing")
                 .pass(1);
         DownloadOptions options = new DownloadOptions(null, null, null, null, null, null, null, null, 3,
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null);
         DownloadFailedException e = assertThrows(DownloadFailedException.class,
                 () -> new DownloadRunner("yt-dlp", exec, () -> 0L).run(job(PLAYLIST, options), new Ctx(), tmp(), null, null));
         assertEquals(3, exec.commands.size());
