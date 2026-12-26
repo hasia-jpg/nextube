@@ -4,7 +4,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-const html = readFileSync('dist/index.html', 'utf8');
+// Browsers turn CRLF into LF before they hash a script, so a Windows checkout has to be read the same way.
+const html = readFileSync('dist/index.html', 'utf8').replace(/\r\n/g, '\n');
 const vercel = JSON.parse(readFileSync('vercel.json', 'utf8'));
 const csp = vercel.headers.flatMap((h) => h.headers).find((h) => h.key === 'Content-Security-Policy')?.value;
 if (!csp) throw new Error('vercel.json has no Content-Security-Policy header');

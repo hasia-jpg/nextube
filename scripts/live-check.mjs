@@ -32,6 +32,11 @@ const SERVER = (args.server ?? process.env.NEXTUBE_URL ?? 'http://localhost:8080
 let VIDEO = args.video ?? process.env.LIVE_VIDEO;
 const PLAYLIST = args.playlist ?? process.env.LIVE_PLAYLIST;
 const ACCESS = args.access ?? process.env.NEXTUBE_ACCESS_CODE ?? '';
+/** Node on Windows can crash when it exits while a finished request is still closing, so give that a moment. */
+async function exit(code) {
+  await new Promise((done) => setTimeout(done, 100));
+  process.exit(code);
+}
 const TIMEOUT_MS = (Number(args.timeout ?? process.env.LIVE_TIMEOUT) || 300) * 1000;
 const SKIP = new Set((args.skip ?? '').split(',').map((s) => s.trim()).filter(Boolean));
 
@@ -139,7 +144,7 @@ const status = await step('Server reachable and tools ready', async () => {
 });
 if (!status) {
   console.log('\nThe server could not be used (see above), so nothing else was tried.');
-  process.exit(1);
+  await exit(1);
 }
 
 // 2. the access gate
@@ -157,7 +162,7 @@ const gate = await step('Access gate behaves', async () => {
 });
 if (gate === null && !ACCESS) {
   console.log('\nThe site is closed and no access code was given, so nothing else was tried.');
-  process.exit(1);
+  await exit(1);
 }
 
 // 3a. no video given: use the first video of the playlist
@@ -353,6 +358,6 @@ const count = (s) => results.filter((r) => r.status === s).length;
 console.log(`\n${count('PASS')} passed, ${count('FAIL')} failed, ${count('WARN')} warnings, ${count('SKIP')} skipped`);
 if (count('FAIL')) {
   console.log('\nPaste everything above this line back to get the failures fixed.');
-  process.exit(1);
+  await exit(1);
 }
-process.exit(0);
+await exit(0);

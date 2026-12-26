@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts the backend image, waits until it is healthy, and checks that yt-dlp, ffmpeg and Deno are ready and
+# Starts the backend image, waits until it is healthy, and checks that yt-dlp, ffmpeg, Deno and Tesseract are ready and
 # that the API answers. Usage: scripts/smoke-container.sh [image]   (default image: nextube-server)
 set -u
 IMAGE="${1:-nextube-server}"
@@ -30,7 +30,7 @@ done
 fail=0
 status=$(curl -fsS "http://localhost:$PORT/api/system/status") || { echo "FAIL: /api/system/status did not answer"; exit 1; }
 echo "status: $status"
-for key in ytDlpReady ffmpegReady denoReady; do
+for key in ytDlpReady ffmpegReady denoReady tesseractReady; do
   if ! echo "$status" | grep -q "\"$key\":true"; then
     echo "FAIL: $key is not true"
     fail=1
