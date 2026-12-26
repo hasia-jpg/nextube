@@ -6,8 +6,7 @@ export type NavRoute =
   | 'code-extractor'
   | 'convert'
   | 'queue'
-  | 'settings'
-  | 'design-system';
+  | 'settings';
 
 export type ThemeMode = 'dark' | 'light';
 

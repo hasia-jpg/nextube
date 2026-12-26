@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { AppShell } from './components/layout/AppShell';
 import { CodeExtractorScreen } from './components/screens/CodeExtractorScreen';
@@ -25,12 +25,7 @@ import {
   ToastMessage,
 } from './types/nextube';
 
-/** The design reference page. Only development builds contain it. */
-const DesignSystemScreen = import.meta.env.DEV
-  ? lazy(() => import('./components/screens/DesignSystemScreen').then((m) => ({ default: m.DesignSystemScreen })))
-  : null;
-
-const currentRoute = () => routeFromHash(window.location.hash, import.meta.env.DEV);
+const currentRoute = () => routeFromHash(window.location.hash);
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -320,16 +315,6 @@ export default function App() {
             onToast={pushToast}
           />
         );
-      case 'design-system':
-        return DesignSystemScreen ? (
-          <Suspense fallback={null}>
-            <DesignSystemScreen
-              theme={theme}
-              onToggleTheme={handleToggleTheme}
-              onToast={(t, d) => pushToast(t, d)}
-            />
-          </Suspense>
-        ) : null;
       default:
         return null;
     }

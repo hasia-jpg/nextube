@@ -9,10 +9,8 @@ const APP_ROUTES: readonly NavRoute[] = [
   'dashboard', 'download', 'transcripts', 'code-extractor', 'convert', 'queue', 'settings',
 ];
 
-/** The design reference page is for developers, so production builds do not have it. */
-export function routeFromHash(hash: string, withDesignSystem: boolean): NavRoute {
+export function routeFromHash(hash: string): NavRoute {
   const name = hash.startsWith('#/') ? hash.slice(2) : '';
-  if (withDesignSystem && name === 'design-system') return 'design-system';
   return APP_ROUTES.find((route) => route === name) ?? 'landing';
 }
 
@@ -22,7 +20,7 @@ export function hashForRoute(route: NavRoute): string {
 
 const TITLES: Partial<Record<NavRoute, string>> = {
   dashboard: 'Dashboard', download: 'Download', transcripts: 'Transcripts', 'code-extractor': 'Code Extractor',
-  convert: 'Convert', queue: 'Queue', settings: 'Settings', 'design-system': 'Design System',
+  convert: 'Convert', queue: 'Queue', settings: 'Settings',
 };
 
 /** The browser tab's title. Screen readers say it, and it tells several open tabs apart. */

@@ -12,7 +12,6 @@ import {
   Link2,
   Menu,
   Moon,
-  Palette,
   Pause,
   Play,
   RefreshCw,
@@ -275,17 +274,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 {link.label}
               </a>
             ))}
-            {import.meta.env.DEV && (
-              <button
-                type="button"
-                onClick={() => onNavigate('design-system')}
-                className="nav-link nav-item-in px-3.5 py-1.5 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                style={{ animationDelay: '340ms' }}
-              >
-                <Palette className="w-3.5 h-3.5" />
-                Design System
-              </button>
-            )}
           </nav>
 
           <div className="flex items-center gap-2">
@@ -348,9 +336,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="px-4 pb-4 pt-1 space-y-1">
               {[
                 ...navLinks.map((l) => ({ ...l, action: undefined as undefined | (() => void) })),
-                ...(import.meta.env.DEV
-                  ? [{ id: 'design-system', label: 'Design System', action: () => onNavigate('design-system') }]
-                  : []),
               ].map((item, i) => (
                 <a
                   key={item.id}
@@ -727,15 +712,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </span>
           </div>
           <div className="flex items-center gap-4">
-            {import.meta.env.DEV && (
-              <button
-                type="button"
-                onClick={() => onNavigate('design-system')}
-                className="hover:text-[var(--text)] cursor-pointer"
-              >
-                Design System
-              </button>
-            )}
             <button
               type="button"
               onClick={() => onNavigate('dashboard')}

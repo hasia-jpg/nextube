@@ -462,11 +462,10 @@ assert.equal(timeLeft('nope', NOW), '');
 
 // ---- screens in the address ----
 for (const route of ['dashboard', 'download', 'transcripts', 'code-extractor', 'convert', 'queue', 'settings', 'landing']) {
-  assert.equal(routeFromHash(hashForRoute(route), false), route);
+  assert.equal(routeFromHash(hashForRoute(route)), route);
 }
-for (const hash of ['', '#', '#/', '#features', '#/nope', '#queue', '#/landing']) assert.equal(routeFromHash(hash, false), 'landing', hash);
-assert.equal(routeFromHash('#/design-system', false), 'landing', 'not in a production build');
-assert.equal(routeFromHash('#/design-system', true), 'design-system');
+for (const hash of ['', '#', '#/', '#features', '#/nope', '#queue', '#/landing']) assert.equal(routeFromHash(hash), 'landing', hash);
+assert.equal(routeFromHash('#/design-system'), 'landing', 'the removed page');
 
 // ---- several links at once ----
 {

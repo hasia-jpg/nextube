@@ -36,7 +36,7 @@ nextube/
     components/
       layout/               AppShell (sidebar, top bar, mobile bottom bar), NotificationsMenu
       screens/              Landing, Dashboard, Download, Transcripts, CodeExtractor,
-                            Convert, Queue, Settings, DesignSystem
+                            Convert, Queue, Settings
       shared/               AccessGate, VideoPicker, TranscriptSearch
       ui/                   Primitives.tsx (badges, toggles, progress, code block, ...),
                             Logo, button, input, field, label, separator
@@ -57,7 +57,6 @@ nextube/
 | Convert | FR-29 to FR-31 | Connected (create job). Choose a finished job or upload a file from your computer (with progress and cancel), tick its audio and video files, pick MP3, M4A, MP4 or WebM and the bitrate or quality. |
 | Queue | FR-34: states, progress, speed, ETA, pause, resume, cancel, logs, failure reason and fix | |
 | Settings | FR-39, FR-40, FR-41: defaults, cookies, theme, yt-dlp and ffmpeg status | Connected. Defaults are saved in the browser and fill in the starting values (FR-39): video quality, audio (keep video, MP3 only, M4A only) and subtitle languages on the Download screen; transcript languages and formats on the Transcripts screen. Each saved value is checked against the options its screen offers, so a damaged or outdated value falls back to the built-in default. The proxy is a server setting (`NEXTUBE_PROXY`), not a visitor setting. |
-| Design System | Reference page for tokens and components | Development builds only (`pnpm dev`, `#/design-system`); production builds leave it out |
 
 **Notifications (FR-36).** The bell lists jobs that finished or failed while the page was open. Settings has a switch for browser notifications, which appear when the page is in the background; the page must stay open, and Chrome on Android does not allow them. Logic in `src/lib/notices.ts`.
 

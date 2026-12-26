@@ -8,7 +8,6 @@ import {
   Link2,
   ListOrdered,
   Moon,
-  Palette,
   RefreshCw,
   Settings,
   Sparkles,
@@ -156,26 +155,11 @@ export const AppShell: React.FC<AppShellProps> = ({
           })}
         </nav>
 
-        {/* Sidebar Footer: Design System & Landing */}
+        {/* Sidebar Footer: Landing */}
         <div className="relative p-2.5 border-t border-[var(--border)]/80 space-y-1 bg-[var(--bg)]/25">
           <div className="hidden lg:block px-3 pb-1.5 text-[10px] font-mono font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">
             More
           </div>
-          {import.meta.env.DEV && (
-            <button
-              type="button"
-              onClick={() => onNavigate('design-system')}
-              title="Design System"
-              className={`w-full flex items-center justify-center lg:justify-start gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                activeRoute === 'design-system'
-                  ? 'bg-[var(--secondary)]/15 text-[var(--secondary)] border border-[var(--secondary)]/35 shadow-[0_8px_20px_-16px_var(--secondary)]'
-                  : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--elevated)]'
-              }`}
-            >
-              <Palette className="w-4 h-4 shrink-0" />
-              <span className="hidden lg:inline">Design System</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={() => onNavigate('landing')}
