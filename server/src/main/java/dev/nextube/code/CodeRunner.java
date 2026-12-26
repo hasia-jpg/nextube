@@ -1,6 +1,7 @@
 package dev.nextube.code;
 
 import dev.nextube.core.DownloadFailedException;
+import dev.nextube.core.DownloadLimits;
 import dev.nextube.core.Formatting;
 import dev.nextube.core.JobInterruptedException;
 import dev.nextube.core.NextubeException;
@@ -23,17 +24,20 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.DoubleConsumer;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import org.springframework.util.FileSystemUtils;
 
 /**
  * Collects the code and GitHub links that the authors of a list of videos shared.
  *
  * <p>One yt-dlp call per video ({@code --dump-json}, with {@code --write-comments} when comments are to be
  * searched) gives the description, the pinned comment and the uploader's comments. {@link CodeExtractor}
- * finds the code; this class writes it to {@code <job>/files/NN_Title/}: the code file, or
+ * finds the code; this class writes it to {@code <job>/files/NN_Title/}: the code file or files, or
  * {@code description.txt} when there is no code, plus {@code github_links.txt} when links were found, and
- * one {@code index.csv} for the whole job.
+ * one {@code index.csv} for the whole job. When asked to, it also looks for code in the picture of a video whose text
+ * has none ({@link ScreenReader}).
  *
  * <p>Pacing, retries and blocks work as in {@code TranscriptRunner}: a pause between videos, temporary
  * failures retried with growing pauses, and after a block no more requests are made.
@@ -44,6 +48,8 @@ public final class CodeRunner {
     private static final int KEPT_OUTPUT_LINES = 40;
     /** yt-dlp's comment limits: at most 50 comments, all top-level, no replies. Sorted by top, so pinned first. */
     private static final String COMMENT_ARGS = "youtube:max_comments=50,all,0,0;comment_sort=top";
+
+    static final String SCREEN_FILE = "on_screen_code.txt";
 
     public record Video(String id, String title) {
     }
@@ -79,14 +85,18 @@ public final class CodeRunner {
     private final Function<String, Map<?, ?>> jsonParser;
     private final Sleeper sleeper;
     private final RepoFetcher repoFetcher;
+    private final ScreenReader screenReader;
+    private final DownloadLimits limits;
 
     public CodeRunner(String ytDlpPath, CommandExecutor executor, Function<String, Map<?, ?>> jsonParser,
-                      Sleeper sleeper) {
-        this(ytDlpPath, executor, jsonParser, sleeper, new GitHubZipFetcher());
+                      Sleeper sleeper, ScreenReader screenReader, DownloadLimits limits) {
+        this(ytDlpPath, executor, jsonParser, sleeper, new GitHubZipFetcher(), screenReader, limits);
     }
 
     CodeRunner(String ytDlpPath, CommandExecutor executor, Function<String, Map<?, ?>> jsonParser,
-               Sleeper sleeper, RepoFetcher repoFetcher) {
+               Sleeper sleeper, RepoFetcher repoFetcher, ScreenReader screenReader, DownloadLimits limits) {
+        this.screenReader = screenReader;
+        this.limits = limits;
         this.repoFetcher = repoFetcher;
         this.ytDlpPath = ytDlpPath;
         this.executor = executor;
@@ -158,19 +168,45 @@ public final class CodeRunner {
                     source.uploaderComments(), options.extractorOptions());
             String folder = String.format(Locale.ROOT, "%0" + width + "d_%s", i + 1, Formatting.safeName(title, video.id()));
 
+            List<ScreenReader.Shot> onScreen = List.of();
+            String note = "No code found";
+            if (options.readScreen() && found.extraction() == null) {
+                double done = i;
+                try {
+                    ctx.log("[code] " + label + " " + title + ": no code in the text; downloading the video to read its picture (Beta). This can take minutes.");
+                    onScreen = readScreen(video, source.durationSeconds(), options, jobDir.resolve("screen"), cookiesFile,
+                            proxy, ctx, p -> ctx.progress(Math.min(99.9, (done + p) * 100.0 / videos.size()), "", ""));
+                    note = "No code found, not in the picture either";
+                } catch (NextubeException | Failure e) {
+                    // the description is still worth saving
+                    note = "No code found in the text; the picture could not be read (" + e.getMessage() + ")";
+                    ctx.log("[code] " + label + " " + title + ": the picture could not be read (" + e.getMessage() + ")");
+                }
+            }
+
             CodeIndex.Entry entry;
             if (found.extraction() != null) {
                 CodeExtractor.Extraction e = found.extraction();
-                write(filesDir.resolve(folder), e.fileName(), e.code());
+                Map<String, String> files = e.files();
+                files.forEach((name, text) -> write(filesDir.resolve(folder), name, text));
                 entry = new CodeIndex.Entry(video.id(), title, CodeStatus.CODE_FOUND, e.source().label(),
-                        e.language().label(), folder + "/" + e.fileName(), found.githubRepos(), null);
+                        e.language().label(), folder + "/" + e.fileName(), found.githubRepos(),
+                        files.size() == 1 ? null : files.size() + " files: one per Java class.");
+            } else if (!onScreen.isEmpty()) {
+                write(filesDir.resolve(folder), SCREEN_FILE, screenFile(title, video.id(), onScreen));
+                if (found.descriptionFallback() != null) {
+                    write(filesDir.resolve(folder), "description.txt", found.descriptionFallback());
+                }
+                entry = new CodeIndex.Entry(video.id(), title, CodeStatus.CODE_FOUND, CodeSource.SCREEN.label(),
+                        language(onScreen, options), folder + "/" + SCREEN_FILE, found.githubRepos(),
+                        "Read from the picture, so expect mistakes. Check it before you use it.");
             } else if (found.descriptionFallback() != null) {
                 write(filesDir.resolve(folder), "description.txt", found.descriptionFallback());
                 entry = new CodeIndex.Entry(video.id(), title, CodeStatus.DESCRIPTION_ONLY, null, null,
-                        folder + "/description.txt", found.githubRepos(), "No code found; the description was saved.");
+                        folder + "/description.txt", found.githubRepos(), note + "; the description was saved.");
             } else {
                 entry = new CodeIndex.Entry(video.id(), title, CodeStatus.NOTHING_FOUND, null, null, null,
-                        found.githubRepos(), "No code and no description.");
+                        found.githubRepos(), options.readScreen() ? note + "; no description." : "No code and no description.");
             }
             if (!found.githubRepos().isEmpty()) {
                 write(filesDir.resolve(folder), "github_links.txt", String.join("\n", found.githubRepos()) + "\n");
@@ -205,7 +241,64 @@ public final class CodeRunner {
         return Retries.run(options.retries(), options.delayMillis(), "[code]", ctx, sleeper, attempt);
     }
 
-    private VideoSource read(Video video, CodeOptions options, Path cookiesFile, String proxy, DownloadContext ctx) {
+    /** Downloads the picture of the video without its sound, reads it, and deletes it again. */
+    private List<ScreenReader.Shot> readScreen(Video video, int seconds, CodeOptions options, Path workDir,
+                                               Path cookiesFile, String proxy, DownloadContext ctx,
+                                               DoubleConsumer progress) {
+        if (seconds <= 0) {
+            throw new Failure(ReasonCode.ERROR, "the length of the video is not known");
+        }
+        if (limits.maxDurationSeconds() > 0 && seconds > limits.maxDurationSeconds()) {
+            throw new Failure(ReasonCode.LIMIT_REACHED, "the video is longer than this server allows");
+        }
+        try {
+            Files.createDirectories(workDir);
+            List<String> command = command(cookiesFile, proxy);
+            command.addAll(List.of("--no-playlist", "--no-warnings", "--no-progress", "--no-part", "-f",
+                    "bv*[height<=1080]/b[height<=1080]"));
+            if (limits.maxFileSizeBytes() > 0) {
+                command.addAll(List.of("--max-filesize", Long.toString(limits.maxFileSizeBytes())));
+            }
+            Path file = workDir.resolve("video");
+            command.addAll(List.of("-o", file.toString(), "--", "https://www.youtube.com/watch?v=" + video.id()));
+            Retries.Outcome<Path> step = Retries.run(options.retries(), options.delayMillis(), "[code]", ctx, sleeper, () -> {
+                call(command, ctx);
+                return file;
+            });
+            if (step.value == null) {
+                throw new Failure(step.reason, step.detail);
+            }
+            if (!Files.isRegularFile(file)) {
+                // yt-dlp ends without an error when --max-filesize skips the video
+                throw new Failure(ReasonCode.LIMIT_REACHED, "the video is larger than this server allows");
+            }
+            return screenReader.read(file, seconds, options.language(), options.minCodeLines(), workDir, ctx, progress);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not create the folder for the pictures", e);
+        } finally {
+            FileSystemUtils.deleteRecursively(workDir.toFile());
+        }
+    }
+
+    private static String language(List<ScreenReader.Shot> shots, CodeOptions options) {
+        String all = String.join("\n", shots.stream().map(ScreenReader.Shot::code).toList());
+        return options.language() != null ? options.language().label()
+                : CodeFinder.detect(all).map(CodeLanguage::label).orElse("Unknown");
+    }
+
+    private static String screenFile(String title, String id, List<ScreenReader.Shot> shots) {
+        StringBuilder out = new StringBuilder("Code read from the picture of a video (Beta)\n\n" + title + "\n\n"
+                + "A computer read these letters from the picture, so expect mistakes: 0 and O, 1 and l, quotes and\n"
+                + "brackets. Compare it with the video before you use it. Each part starts with a link to that moment.\n");
+        for (ScreenReader.Shot shot : shots) {
+            out.append(String.format(Locale.ROOT, "%n----- %d:%02d  https://www.youtube.com/watch?v=%s&t=%ds -----%n%n",
+                    shot.seconds() / 60, shot.seconds() % 60, id, shot.seconds()).replace("\r", ""));
+            out.append(shot.code()).append('\n');
+        }
+        return out.toString();
+    }
+
+    private List<String> command(Path cookiesFile, String proxy) {
         List<String> command = new ArrayList<>();
         command.add(ytDlpPath);
         command.addAll(List.of("--ignore-config", "--socket-timeout", "20"));
@@ -215,6 +308,11 @@ public final class CodeRunner {
         if (proxy != null && !proxy.isBlank()) {
             command.addAll(List.of("--proxy", proxy));
         }
+        return command;
+    }
+
+    private VideoSource read(Video video, CodeOptions options, Path cookiesFile, String proxy, DownloadContext ctx) {
+        List<String> command = command(cookiesFile, proxy);
         command.addAll(List.of("--dump-json", "--skip-download", "--no-playlist", "--no-warnings"));
         if (options.searchComments()) {
             command.addAll(List.of("--write-comments", "--extractor-args", COMMENT_ARGS));
@@ -222,6 +320,20 @@ public final class CodeRunner {
         command.add("--");
         command.add("https://www.youtube.com/watch?v=" + video.id());
 
+        Deque<String> lines = call(command, ctx);
+        String json = lines.stream().filter(l -> l.startsWith("{")).reduce((a, b) -> b).orElse(null);
+        if (json == null) {
+            throw new Failure(ReasonCode.ERROR, "yt-dlp did not return any information about the video.");
+        }
+        try {
+            return VideoSource.fromMap(jsonParser.apply(json));
+        } catch (RuntimeException e) {
+            throw new Failure(ReasonCode.ERROR, "Could not read yt-dlp's answer.");
+        }
+    }
+
+    /** Runs yt-dlp and returns the end of what it wrote; throws {@link Failure} when it failed. */
+    private Deque<String> call(List<String> command, DownloadContext ctx) {
         Deque<String> lines = new ArrayDeque<>();
         int exit;
         try {
@@ -237,15 +349,7 @@ public final class CodeRunner {
         if (exit != 0) {
             throw new Failure(YtDlpErrors.classify(String.join("\n", lines)), lastError(lines));
         }
-        String json = lines.stream().filter(l -> l.startsWith("{")).reduce((a, b) -> b).orElse(null);
-        if (json == null) {
-            throw new Failure(ReasonCode.ERROR, "yt-dlp did not return any information about the video.");
-        }
-        try {
-            return VideoSource.fromMap(jsonParser.apply(json));
-        } catch (RuntimeException e) {
-            throw new Failure(ReasonCode.ERROR, "Could not read yt-dlp's answer.");
-        }
+        return lines;
     }
 
     private static String lastError(Deque<String> lines) {

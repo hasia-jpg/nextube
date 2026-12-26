@@ -4,7 +4,8 @@ package dev.nextube.code;
 public enum CodeSource {
     DESCRIPTION("Description"),
     PINNED_COMMENT("Pinned comment"),
-    UPLOADER_COMMENT("Uploader comment");
+    UPLOADER_COMMENT("Uploader comment"),
+    SCREEN("On screen (Beta)");
 
     private final String label;
 

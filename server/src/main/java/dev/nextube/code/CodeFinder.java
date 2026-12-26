@@ -8,8 +8,8 @@ import java.util.Optional;
 /**
  * Finds the blocks of code inside a piece of text (a description or a comment).
  *
- * <p>A block is a run of lines that {@link LineScorer} calls code. Blank lines and comments may sit
- * inside it (a couple of them, or more while a brace is still open), a line of ordinary writing ends it.
+ * <p>A block is a run of lines that {@link LineScorer} calls code. Comments may sit inside it, and
+ * so may a couple of blank lines (more while a brace is still open). A line of ordinary writing ends it.
  * The block is cut from its first to its last code line, so the sentence before it and the "thanks for
  * watching" after it are left out.
  */
@@ -62,7 +62,7 @@ public final class CodeFinder {
                     depth = 0;
                 }
                 default -> {
-                    if (start >= 0) {
+                    if (start >= 0 && !LineScorer.isComment(lines[i])) {
                         gap++;
                         if (gap > (depth > 0 ? GAP_INSIDE_BRACES : GAP_OUTSIDE_BRACES)) {
                             close(found, lines, start, last, codeLines);

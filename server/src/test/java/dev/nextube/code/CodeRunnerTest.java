@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.nextube.core.DownloadFailedException;
+import dev.nextube.core.DownloadLimits;
 import dev.nextube.core.JobInterruptedException;
 import dev.nextube.core.ReasonCode;
 import dev.nextube.download.DownloadContext;
@@ -43,9 +44,22 @@ class CodeRunnerTest {
         final Map<String, Deque<Reply>> replies = new HashMap<>();
         final Map<String, Map<?, ?>> parsed = new HashMap<>();
 
+        List<String> screen = List.of();
+        int videoExit;
+        boolean videoTooLarge;
+
+        private static void create(Path file) {
+            try {
+                Files.createFile(file);
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        }
+
         void video(String id, String title, String description, List<Map<String, Object>> comments) {
             Map<String, Object> data = new HashMap<>();
             data.put("id", id);
+            data.put("duration", 600);
             data.put("title", title);
             data.put("description", description);
             if (comments != null) {
@@ -67,6 +81,24 @@ class CodeRunnerTest {
         @Override
         public int run(List<String> command, Consumer<String> onLine, BooleanSupplier shouldStop) {
             commands.add(List.copyOf(command));
+            if (command.get(0).equals("ffmpeg") && command.get(command.size() - 1).contains("%")) {
+                create(Path.of(command.get(command.size() - 1)).resolveSibling("000043.png"));
+                return 0;
+            }
+            if (command.get(0).equals("ffmpeg")) {
+                return 0;
+            }
+            if (command.get(0).equals("tesseract")) {
+                screen.forEach(onLine);
+                return 0;
+            }
+            if (command.contains("-o") && videoExit == 0 && !videoTooLarge) {
+                create(Path.of(command.get(command.indexOf("-o") + 1)));
+            }
+            if (command.contains("-o")) {
+                onLine.accept("ERROR: [youtube] the download failed");
+                return videoExit;
+            }
             if (shouldStop.getAsBoolean()) {
                 throw new JobInterruptedException();
             }
@@ -100,7 +132,8 @@ class CodeRunnerTest {
     private final List<Long> pauses = new ArrayList<>();
 
     private CodeRunner runner(FakeYtDlp fake) {
-        return new CodeRunner("yt-dlp", fake, json -> fake.parsed.get(json), (ms, stop) -> pauses.add(ms));
+        return new CodeRunner("yt-dlp", fake, json -> fake.parsed.get(json), (ms, stop) -> pauses.add(ms),
+                new ScreenReader("ffmpeg", "tesseract", fake), new DownloadLimits(0, 5000, 900, 0));
     }
 
     private static CodeRunner.CodeJob job(CodeOptions options, String... ids) {
@@ -147,6 +180,82 @@ class CodeRunnerTest {
         assertEquals("c.txt", cmd.get(cmd.indexOf("--cookies") + 1));
         assertEquals("http://p:1", cmd.get(cmd.indexOf("--proxy") + 1));
         assertEquals("--", cmd.get(cmd.size() - 2));
+    }
+
+    @Test
+    void savesEveryClassOfAJavaVideoInItsOwnFile() throws IOException {
+        FakeYtDlp fake = new FakeYtDlp();
+        fake.video(A, "Inheritance", "public class Main {\n    int a = 1;\n}\npublic class Dog {\n    int b = 2;\n}\n", null);
+        Path dir = newJobDir();
+        runner(fake).run(job(CodeOptions.defaults(), A), new Ctx(), dir, null, null);
+        assertEquals("public class Main {\n    int a = 1;\n}\n", Files.readString(dir.resolve("files/01_Inheritance/Main.java")));
+        assertEquals("public class Dog {\n    int b = 2;\n}\n", Files.readString(dir.resolve("files/01_Inheritance/Dog.java")));
+        assertTrue(Files.readString(dir.resolve("files/index.csv")).contains("01_Inheritance/Main.java,,2 files: one per Java class."));
+    }
+
+    private static final CodeOptions SCREEN = CodeOptions.of(null, null, null, null, null, 0, null, true);
+
+    private static FakeYtDlp withCodeOnScreen() throws IOException {
+        FakeYtDlp fake = new FakeYtDlp();
+        fake.video(A, "Guess", "Just a talk about games, nothing else in here.", null);
+        fake.screen = Files.readAllLines(Path.of("src/test/resources/screen/game.tsv"));
+        return fake;
+    }
+
+    @Test
+    void readsThePictureWhenTheTextHasNoCode() throws IOException {
+        FakeYtDlp fake = withCodeOnScreen();
+        Path dir = newJobDir();
+
+        runner(fake).run(job(SCREEN, A), new Ctx(), dir, Path.of("c.txt"), "http://p:1");
+
+        String text = Files.readString(dir.resolve("files/01_Guess/on_screen_code.txt"));
+        assertTrue(text.contains("expect mistakes"), text);
+        assertTrue(text.contains("----- 3:35  https://www.youtube.com/watch?v=" + A + "&t=215s -----\n\nimport random\n"), text);
+        assertTrue(Files.exists(dir.resolve("files/01_Guess/description.txt")));
+        assertTrue(Files.readString(dir.resolve("files/index.csv")).contains(
+                ",code_found,On screen (Beta),Python,01_Guess/on_screen_code.txt,"));
+        assertFalse(Files.exists(dir.resolve("screen")), "the video and its pictures are deleted");
+        List<String> download = fake.commands.get(1);
+        assertEquals("5000", download.get(download.indexOf("--max-filesize") + 1));
+        assertEquals("c.txt", download.get(download.indexOf("--cookies") + 1));
+        assertEquals("http://p:1", download.get(download.indexOf("--proxy") + 1));
+    }
+
+    @Test
+    void doesNotDownloadTheVideoUnlessAskedAndNeeded() throws IOException {
+        FakeYtDlp fake = withCodeOnScreen();
+        runner(fake).run(job(CodeOptions.defaults(), A), new Ctx(), newJobDir(), null, null);
+        assertEquals(1, fake.commands.size());
+
+        fake.video(B, "Bank", JAVA_DESCRIPTION, null);
+        runner(fake).run(job(SCREEN, B), new Ctx(), newJobDir(), null, null);
+        assertEquals(2, fake.commands.size());
+    }
+
+    @Test
+    void aPictureThatCannotBeReadStillSavesTheDescription() throws IOException {
+        FakeYtDlp fails = withCodeOnScreen();
+        fails.videoExit = 1;
+        FakeYtDlp large = withCodeOnScreen();
+        large.videoTooLarge = true;
+        FakeYtDlp tooLong = withCodeOnScreen();
+        tooLong.parsed.values().forEach(v -> put(v, "duration", 901));
+        FakeYtDlp live = withCodeOnScreen();
+        live.parsed.values().forEach(v -> v.remove("duration"));
+        for (Map.Entry<FakeYtDlp, String> c : Map.of(fails, "the download failed", large, "larger than this server allows",
+                tooLong, "longer than this server allows", live, "length of the video is not known").entrySet()) {
+            Path dir = newJobDir();
+            runner(c.getKey()).run(job(SCREEN, A), new Ctx(), dir, null, null);
+            String index = Files.readString(dir.resolve("files/index.csv"));
+            assertTrue(index.contains(",description_only,") && index.contains(c.getValue()), index);
+            assertFalse(Files.exists(dir.resolve("screen")));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void put(Map<?, ?> map, String key, Object value) {
+        ((Map<String, Object>) map).put(key, value);
     }
 
     @Test

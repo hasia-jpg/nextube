@@ -1,6 +1,7 @@
 package dev.nextube.code;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -29,6 +30,11 @@ public final class CodeExtractor {
     /** The code that was found, ready to be written to {@code fileName}. */
     public record Extraction(CodeSource source, CodeLanguage language, String fileName, String code,
                              boolean wrapped) {
+
+        /** What to write to disk, name to text: normally one file, one per class for Java that needs it. */
+        public Map<String, String> files() {
+            return language == CodeLanguage.JAVA ? JavaWrapper.split(fileName, code) : Map.of(fileName, code);
+        }
     }
 
     /**

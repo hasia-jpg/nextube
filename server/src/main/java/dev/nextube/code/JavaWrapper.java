@@ -1,7 +1,11 @@
 package dev.nextube.code;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -19,6 +23,11 @@ public final class JavaWrapper {
             "^\\s*(?:(?:public|private|protected|static|final|abstract|synchronized)\\s+)*"
                     + "(?!else\\b|return\\b|new\\b|throw\\b|case\\b)[\\w<>\\[\\],.? ]+\\s+\\w+\\s*\\([^;]*\\)\\s*"
                     + "(?:throws\\s+[\\w., ]+)?\\s*\\{?\\s*$");
+
+    private static final Pattern HEADER = Pattern.compile("^\\s*(import|package)\\s[^;]*;\\s*$");
+    /** Text, characters and comments, so that a brace inside them is not counted. */
+    private static final Pattern NOT_CODE = Pattern.compile(
+            "\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])+'|/\\*.*?\\*/|//.*");
 
     private JavaWrapper() {
     }
@@ -76,6 +85,53 @@ public final class JavaWrapper {
         }
         out.append("}\n");
         return new Result(out.toString(), "Main", true);
+    }
+
+    /**
+     * Java allows one public class per file, so code with several becomes one file per class, each with the
+     * imports. Code that cannot be cut safely (a brace is missing, a class comes twice, or there is more than
+     * one package) stays in one file.
+     *
+     * @return file name to text, in the order of the code
+     */
+    static Map<String, String> split(String fileName, String code) {
+        Map<String, String> whole = Map.of(fileName, code);
+        Map<String, String> pieces = new LinkedHashMap<>();
+        Set<String> header = new LinkedHashSet<>();
+        StringBuilder piece = new StringBuilder();
+        String name = null;
+        int publicTypes = 0;
+        int depth = 0;
+        for (String line : code.split("\n")) {
+            if (depth == 0 && HEADER.matcher(line).matches()) {
+                header.add(line.strip());
+                continue;
+            }
+            Matcher type = TYPE.matcher(line);
+            if (depth == 0 && name == null && type.find()) {
+                name = type.group(2);
+                publicTypes += type.group(1).contains("public") ? 1 : 0;
+            }
+            piece.append(line).append('\n');
+            for (char c : NOT_CODE.matcher(line).replaceAll("").toCharArray()) {
+                depth += c == '{' ? 1 : c == '}' ? -1 : 0;
+            }
+            if (name != null && depth == 0 && line.contains("}")) {
+                if (pieces.put(name + ".java", piece.toString().strip() + "\n") != null) {
+                    return whole;
+                }
+                piece.setLength(0);
+                name = null;
+            }
+        }
+        boolean onePackage = header.stream().filter(h -> h.startsWith("package")).count() <= 1;
+        if (publicTypes < 2 || depth != 0 || !onePackage || !pieces.containsKey(fileName) || !piece.toString().isBlank()) {
+            return whole;
+        }
+        if (!header.isEmpty()) {
+            pieces.replaceAll((file, text) -> String.join("\n", header) + "\n\n" + text);
+        }
+        return pieces;
     }
 
     private static boolean firstCodeLineIsAMethod(List<String> lines) {

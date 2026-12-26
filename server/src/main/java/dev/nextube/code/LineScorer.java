@@ -82,13 +82,17 @@ final class LineScorer {
         if (code >= 2 && code > prose) {
             return Kind.CODE;
         }
-        if (COMMENT.matcher(line).find() || PY_COMMENT.matcher(line).find()) {
+        if (isComment(line)) {
             return Kind.NEUTRAL; // a comment can sit inside a block of code, but never starts or ends one
         }
         if (prose >= 2 && prose >= code) {
             return Kind.PROSE;
         }
         return Kind.NEUTRAL;
+    }
+
+    static boolean isComment(String line) {
+        return COMMENT.matcher(line).find() || PY_COMMENT.matcher(line).find();
     }
 
     static int codeScore(String line, CodeLanguage language) {

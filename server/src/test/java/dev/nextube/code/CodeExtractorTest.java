@@ -192,4 +192,41 @@ class CodeExtractorTest {
         assertEquals("Java", CodeLanguage.JAVA.label());
         assertEquals("Pinned comment", CodeSource.PINNED_COMMENT.label());
     }
+
+    /** Shaped like a real course video: comment lines between two examples must not cost the first one. */
+    @Test
+    void commentsBetweenExamplesDoNotSplitTheCode() {
+        String text = String.join("\n", "00:00:00 functions", "",
+                "# ----------  EXAMPLE 1  ----------", "def invoice(name, amount):", "   print(f\"Hello {name}\")", "",
+                "# invoice(\"Ann\", 42.50)", "# invoice(\"Joe\", 100.99)", "",
+                "# ----------  EXAMPLE 2  ----------", "def full_name(first, last):", "    return first + last", "",
+                "print(full_name(\"a\", \"b\"))");
+        String code = run(text, null, List.of()).extraction().code();
+        assertTrue(code.startsWith("def invoice(name, amount):\n"), code);
+        assertTrue(code.endsWith("print(full_name(\"a\", \"b\"))\n"), code);
+    }
+
+    @Test
+    void severalPublicJavaClassesBecomeOneFileEach() {
+        String text = String.join("\n", "import java.util.List;", "public class Main {",
+                "    public static void main(String[] args) {", "        System.out.println(\"}\"); // {",
+                "        new Dog().speak();", "    }", "}", "//*****", "public class Dog extends Animal {",
+                "    void speak() {", "    }", "}", "class Animal {", "}");
+        CodeExtractor.Extraction e = run(text, null, List.of()).extraction();
+        assertEquals("Main.java", e.fileName());
+        assertEquals(List.of("Main.java", "Dog.java", "Animal.java"), List.copyOf(e.files().keySet()));
+        assertEquals("import java.util.List;\n\n//*****\npublic class Dog extends Animal {\n    void speak() {\n    }\n}\n",
+                e.files().get("Dog.java"));
+    }
+
+    @Test
+    void javaStaysInOneFileWhenSplittingIsNotNeededOrNotSafe() {
+        String onePublic = "public class A {\n    int a = 1;\n}\nclass B {\n    int b = 2;\n}\n";
+        String sameName = "public class A {\n    int a = 1;\n}\npublic class A {\n    int a = 2;\n}\n";
+        String notClosed = "public class A {\n    int a = 1;\n}\npublic class B {\n    int b = 2;\n";
+        String twoPackages = "package a;\npublic class A {\n    int a = 1;\n}\npackage b;\npublic class B {\n    int b = 2;\n}\n";
+        for (String code : List.of(onePublic, sameName, notClosed, twoPackages)) {
+            assertEquals(java.util.Map.of("A.java", code), run(code, null, List.of()).extraction().files());
+        }
+    }
 }

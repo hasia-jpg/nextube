@@ -14,7 +14,7 @@ public final class CodeIndex {
      * @param language the code's language label, or null
      * @param file    the code file (or description.txt) inside the job's files, or null
      * @param repos   GitHub repositories found for the video
-     * @param detail  a short note for a failure, or null
+     * @param detail  a short note (a failure, or that there are several files), or null
      */
     public record Entry(String videoId, String title, CodeStatus status, String source, String language, String file,
                         List<String> repos, String detail) {

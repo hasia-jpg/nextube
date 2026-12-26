@@ -10,7 +10,8 @@ import java.util.Map;
  * @param pinnedComment    the pinned comment's text, or null
  * @param uploaderComments the uploader's other comments, best first (at most {@value #MAX_UPLOADER_COMMENTS})
  */
-public record VideoSource(String title, String description, String pinnedComment, List<String> uploaderComments) {
+public record VideoSource(String title, String description, String pinnedComment, List<String> uploaderComments,
+                          int durationSeconds) {
 
     static final int MAX_UPLOADER_COMMENTS = 10;
 
@@ -36,6 +37,7 @@ public record VideoSource(String title, String description, String pinnedComment
             }
         }
         return new VideoSource(data.get("title") instanceof String t ? t : null,
-                data.get("description") instanceof String d ? d : null, pinned, uploader);
+                data.get("description") instanceof String d ? d : null, pinned, uploader,
+                data.get("duration") instanceof Number n ? n.intValue() : 0);
     }
 }

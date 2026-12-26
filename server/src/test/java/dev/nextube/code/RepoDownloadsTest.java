@@ -245,6 +245,6 @@ class RepoDownloadsTest {
     void theOptionIsOffUnlessAsked() {
         assertFalse(CodeOptions.defaults().downloadRepos());
         assertFalse(CodeOptions.of(null, null, null, null, null, null).downloadRepos());
-        assertTrue(CodeOptions.of(null, null, null, null, null, null, true).downloadRepos());
+        assertTrue(CodeOptions.of(null, null, null, null, null, null, true, null).downloadRepos());
     }
 }

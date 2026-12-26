@@ -8,7 +8,7 @@ RUN mvn -B -q -DskipTests package
 
 FROM eclipse-temurin:21-jre
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 ffmpeg curl unzip ca-certificates \
+ && apt-get install -y --no-install-recommends python3 ffmpeg tesseract-ocr curl unzip ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
 # Downloads from GitHub. HTTP/1.1 and retries are on purpose: curl exit code 92 ("HTTP/2 stream not closed
@@ -30,7 +30,8 @@ RUN curl $CURL_OPTS "https://github.com/denoland/deno/releases/latest/download/d
  && chmod a+rx /usr/local/bin/deno
 
 # Fail the build now, not at the first download, if a tool did not install.
-RUN yt-dlp --version && ffmpeg -version | head -n 1 && deno --version | head -n 1
+RUN yt-dlp --version && ffmpeg -version | head -n 1 && deno --version | head -n 1 \
+ && tesseract --version | head -n 1
 
 RUN useradd --system --create-home --uid 10001 nextube \
  && mkdir -p /data \
@@ -43,9 +44,11 @@ COPY --from=build /build/target/*.jar app.jar
 # restart (jobs live in memory, so old results cannot be reached anyway); a volume only keeps the disk usage
 # visible to the host. Run the container with --init so stray child processes are reaped.
 # A UTF-8 locale is required: video titles contain emoji and non-Latin text, and Java names files by the locale.
+# OMP_THREAD_LIMIT: Tesseract is not faster with more threads, it only keeps every core busy.
 ENV NEXTUBE_DATA_DIR=/data \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
+    OMP_THREAD_LIMIT=1 \
     JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
 VOLUME /data
 EXPOSE 8080
