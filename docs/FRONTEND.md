@@ -1,18 +1,18 @@
 # Nextube: Frontend
 
-Version 0.1 · The frontend lives in the repository root (`src/`). It was generated in Figma Make and is currently a **clickable prototype on mock data**: there is no backend, and all downloads, transcripts and progress are simulated.
+Version 0.2 · The frontend lives in the repository root (`src/`). It was designed in Figma Make and is connected to the Java backend in `server/`: every screen shows real data, so start the backend as well.
 
 ## 1. Stack
 
 | Item | Value |
 |---|---|
 | Framework | React 19, TypeScript 5.7, Vite 8 |
-| Styling | Tailwind CSS 4 (`@tailwindcss/vite`), tokens in `src/index.css`, `tw-animate-css` |
-| Components | shadcn (style `base-nova`) on `@base-ui/react`, `class-variance-authority`, `lucide-react` |
+| Styling | Tailwind CSS 4 (`@tailwindcss/vite`), tokens in `src/index.css` |
+| Components | Our own, in `src/components/ui/Primitives.tsx`; icons from `lucide-react` |
 | Tooling | pnpm 10, Node 22 (see `.mise.toml`), `oxfmt` for formatting |
-| Routing | None yet: the screen is chosen by a `route` state variable in `App.tsx` |
-| State | `useState` in `App.tsx` (jobs, library, history, toasts, theme, URL) |
-| Data | `src/data/mockData.ts`, types in `src/types/nextube.ts` |
+| Routing | The screen is kept in the address as `#/queue` (`src/lib/routes.ts`), so reload, Back and bookmarks work on any static host |
+| State | `useState` in `App.tsx` (jobs, notifications, toasts, theme, URL) |
+| Data | The backend, through `src/lib/api.ts`; types in `src/types/nextube.ts` |
 
 ## 2. Run it
 
@@ -22,21 +22,22 @@ pnpm dev        # http://localhost:8443  (the port is fixed; set PORT=5173 to ch
 pnpm build      # output in dist/
 ```
 
-Static checks done on the upload: every relative import resolves and every imported package is declared in `package.json`. The project has not been installed or built in this environment, so run `pnpm build` once to confirm before committing.
+Checks: `pnpm check:lib` (the logic in `src/lib`), `pnpm check:csp` after a build, and `pnpm check:livecheck`. `pnpm test` runs the main screens against a fake server (Vitest and Testing Library; `src/**/*.test.tsx`).
 
 ## 3. Project layout
 
 ```
 nextube/
   src/
-    App.tsx                 app state, route switch, toasts, simulated job progress
+    App.tsx                 app state, screen switch, toasts, live job updates
     types/nextube.ts        shared types (NavRoute, QueueJob, ...)
-    data/mockData.ts        mock playlist, jobs, library, transcripts, code, history
+    data/mockData.ts        quick link-type hint and the sample link (the rest was deleted)
+    lib/                    API client, job mapping, options, links, notifications, routes
     components/
-      layout/AppShell.tsx   sidebar, top bar with global link field, mobile bottom bar
+      layout/               AppShell (sidebar, top bar, mobile bottom bar), NotificationsMenu
       screens/              Landing, Dashboard, Download, Transcripts, CodeExtractor,
                             Convert, Queue, Settings, DesignSystem
-      modals/AuthModal.tsx  sign in / sign up
+      shared/               AccessGate, VideoPicker, TranscriptSearch
       ui/                   Primitives.tsx (badges, toggles, progress, code block, ...),
                             Logo, button, input, field, label, separator
     index.css               theme tokens, .tn-card / .tn-input helpers
@@ -49,21 +50,22 @@ nextube/
 | Screen | Covers | Notes |
 |---|---|---|
 | Landing | Intro, link field, feature grid, terminal demo | Sets `noindex` in `.figma/make/site.json`; remove that before a public launch |
-| Dashboard | Stats, active jobs, recent library, tools status chip | FR-41 (display only) |
-| Download | FR-5 to FR-12, FR-14: quality (Best to 360p), audio MP3/M4A, subtitles, range, since-date, Shorts/Live, speed limit, retry passes, skip downloaded, chapters and tags | Playlist table is mock data |
-| Transcripts | FR-15 to FR-19, FR-21 | Connected (create job). Pick videos, languages, formats, timestamps, combined file, delay, retries. Results are read from the job's files in the Queue; there is no proxy field (it is a server setting). The Files panel has a **View** button for text files (first 200 KB, plain text, Copy and search with highlighted matches; logic in `src/lib/preview.ts`). |
-| Code Extractor | FR-22 to FR-25, FR-27 | Connected (create job). Pick videos, language, wrap in class, comment search, minimum lines, delay, retries. Results are read from the job's files in the Queue; repository ZIP downloads (FR-26) are not built |
-| Convert | FR-29, FR-30 | Connected (create job). Choose a finished job, tick its audio and video files, pick MP3, M4A, MP4 or WebM and the bitrate or quality. Upload of local files (FR-31) is not built |
+| Dashboard | Stats, active jobs, tools status | FR-41 (display only) |
+| Download | FR-4 to FR-12, FR-14: quality (Best to 360p), audio MP3/M4A, subtitles, range, since-date, Shorts/Live, speed limit, retry passes, skip downloaded, chapters and tags | Connected. **Several links** takes up to 20 links at once with the same options. They wait in the browser (`src/lib/useWaitingList.ts`) and are added one by one as the server has room, so the page must stay open; the Queue shows what is waiting |
+| Transcripts | FR-15 to FR-21 | Connected (create job). Pick videos, languages, formats, timestamps, combined file, delay, retries. Results are read from the job's files in the Queue; there is no proxy field (it is a server setting). The Files panel has a **View** button for text files (first 200 KB, plain text, Copy and search with highlighted matches; logic in `src/lib/preview.ts`). **Search yours** finds a phrase in every transcript of the last 24 hours and links to the moment it is said (FR-20). |
+| Code Extractor | FR-22 to FR-28 | Connected (create job). Pick videos, language, wrap in class, comment search, repository ZIPs, reading the picture (Beta; only offered when the server has Tesseract, at most 10 videos), minimum lines, delay, retries. Results are read from the job's files in the Queue |
+| Convert | FR-29 to FR-31 | Connected (create job). Choose a finished job or upload a file from your computer (with progress and cancel), tick its audio and video files, pick MP3, M4A, MP4 or WebM and the bitrate or quality. |
 | Queue | FR-34: states, progress, speed, ETA, pause, resume, cancel, logs, failure reason and fix | |
 | Settings | FR-39, FR-40, FR-41: defaults, cookies, theme, yt-dlp and ffmpeg status | Connected. Defaults are saved in the browser and fill in the starting values (FR-39): video quality, audio (keep video, MP3 only, M4A only) and subtitle languages on the Download screen; transcript languages and formats on the Transcripts screen. Each saved value is checked against the options its screen offers, so a damaged or outdated value falls back to the built-in default. The proxy is a server setting (`NEXTUBE_PROXY`), not a visitor setting. |
-| Auth modal | FR-38 (email form) | Not wired to anything |
-| Design System | Reference page for tokens and components | Reachable by route `design-system` only; hide it in production |
+| Design System | Reference page for tokens and components | Development builds only (`pnpm dev`, `#/design-system`); production builds leave it out |
 
-Not present or not verified: batch URL paste (FR-4), full-text search across all transcripts (FR-20), notifications (FR-36), tags (FR-37), OAuth buttons (FR-38, P1).
+**Notifications (FR-36).** The bell lists jobs that finished or failed while the page was open. Settings has a switch for browser notifications, which appear when the page is in the background; the page must stay open, and Chrome on Android does not allow them. Logic in `src/lib/notices.ts`.
+
+Every tool screen in the PRD is built. Finding code on screen (FR-28) is a Beta.
 
 ## 5. Design tokens
 
-Dark is the default; `data-theme="light"` switches the palette and `.dark` drives shadcn `dark:` variants. The choice is saved under `nextube-theme` in localStorage and applied before first paint by a small script in `index.html`.
+Dark is the default; `data-theme="light"` switches the palette and `.dark` drives Tailwind's `dark:` variants. The choice is saved under `nextube-theme` in localStorage and applied before first paint by a small script in `index.html`.
 
 | Token | Dark | Purpose |
 |---|---|---|
@@ -78,31 +80,21 @@ Dark is the default; `data-theme="light"` switches the palette and `.dark` drive
 
 Fonts: Manrope (UI), Space Grotesk (headings), JetBrains Mono (code, logs), bundled with the app through `@fontsource` packages imported at the top of `index.css` (Latin subset, only the weights used), so no font host is contacted. Add a weight by adding its `@import` line.
 
-## 6. Connecting it to the backend
+## 6. Which API each part uses
 
-Replace the mock data and simulated behaviour one area at a time. Each row names where the mock lives and the API it should call (see [ARCHITECTURE.md](ARCHITECTURE.md), section 9).
+| Frontend piece | API |
+|---|---|
+| Link preview (`useInspectResult`), waiting links | `POST /api/inspect`; the regex in `mockData.ts` is only an instant hint |
+| Adding jobs | `POST /api/jobs` |
+| Uploading a file to convert | `POST /api/uploads?name=` (XMLHttpRequest, because `fetch` cannot report upload progress) |
+| Queue and Dashboard | `GET /api/jobs`, `POST /api/jobs/{id}/pause`, `resume`, `cancel`, `retry`, `DELETE /api/jobs/{id}` |
+| Live progress and notifications | `GET /api/jobs/{id}/events` (SSE) |
+| Files panel | `GET /api/jobs/{id}/files`, `GET /api/files/{token}` |
+| Transcript search | `GET /api/transcripts/search?q=` |
+| Settings: cookies, tool status | `GET`, `PUT`, `DELETE /api/cookies`, `GET /api/system/status` |
+| Settings: defaults and notifications | Saved in this browser; no server side |
 
-| Frontend piece | Today | Replace with |
-|---|---|---|
-| `SAMPLE_PLAYLIST_VIDEOS`, `detectYoutubeUrlType` | Mock playlist, regex detection | `POST /api/inspect`; keep the regex only as an instant hint |
-| `INITIAL_QUEUE_JOBS`, `handleAddToQueue` | Local array | `GET /api/jobs`, `POST /api/jobs` |
-| Simulated progress `setInterval` in `App.tsx` | +3% every 1.8 s | `GET /api/jobs/{id}/events` (SSE) |
-| `handleUpdateJobState`, `handleCancelJob` | Local state change | `POST /api/jobs/{id}/pause`, `resume`, `cancel`, `retry` |
-| `MOCK_TRANSCRIPT_RESULTS` | Mock results | Transcript job, then `GET /api/transcripts/{video_id}` |
-| `MOCK_CODE_ITEMS` | Mock snippets and repos | Code-extract job, then `GET /api/code/{video_id}` |
-| `INITIAL_HISTORY` | Mock list | `GET /api/history` |
-| Settings: cookies, tool status | Connected | `GET`, `PUT`, `DELETE /api/cookies`, `GET /api/system/status` |
-| Settings: defaults (quality, audio, subtitle languages, transcript languages and formats) | Saved in this browser (`src/lib/preferences.ts`) | no server side needed |
-| Settings: proxy, notifications | Removed (they could not work for a visitor) | proxy is `NEXTUBE_PROXY`; no email system exists |
-| `AuthModal` | Form only | `POST /api/auth/signup`, `login`; `GET /api/auth/me` |
-
-Suggested order of work:
-
-1. Add `src/lib/api.ts`, a small typed client (fetch wrapper with cookie session), and move the types in `src/types/nextube.ts` to match the API responses.
-2. Add React Router so every screen has a URL (`/download`, `/queue/:jobId`, `/library`) and reload and sharing work; replace the `route` state in `App.tsx`.
-3. Add TanStack Query for lists and an SSE hook for job events; remove the simulation timer.
-4. The dev proxy is already set up: `vite.config.ts` forwards `/api` to the Spring Boot server on port 8080 (override with `NEXTUBE_API_URL`), so the app and API share an origin. Start the server with `mvn spring-boot:run` in `server/`.
-5. Wire auth first, then inspect and download, then the rest.
+The dev server forwards `/api` to the backend on port 8080 (override with `NEXTUBE_API_URL`).
 
 ## 7. Changes made so it fits a website
 
@@ -112,17 +104,15 @@ The Figma Make design was written like a local desktop app. These were rewritten
 - **Output paths removed:** "Output Directory" (`~/NexTube/Library`) was first renamed "Library Folder Layout" and has since been removed, because the server decides where files go. Log lines, toasts, onboarding and the landing demo no longer show `~/NexTube/...` paths.
 - **Storage:** "Local Storage" is now "Cloud Storage", with "Files kept 30 days unless pinned"; the Dashboard says "of 50 GB storage".
 - **Tools:** "Tools Status" is now "Service Status" with no Update button, because users cannot update server tools. The failed-job button "Update yt-dlp" is now "Add cookies", and fix messages say to retry later or upload cookies.
-- **Landing page:** the fake CLI (`nextube fetch ...`, `nextube-cli — zsh`) is now a "Live job log" showing the same steps as web jobs; "100% Offline Library", "FFmpeg 7.1 Local" and "local developer workspace" are replaced with cloud and browser wording.
+- **Landing page:** the fake CLI (`nextube fetch ...`, `nextube-cli — zsh`) is now an "Example job log" showing the same steps as web jobs; "100% Offline Library", "FFmpeg 7.1 Local" and "local developer workspace" are replaced with cloud and browser wording.
 - **Proxy:** the placeholder no longer points to `127.0.0.1`; a note explains that jobs run on our servers.
-- **Notifications:** "Email me when jobs finish" matches the planned email notification (FR-36).
 
-## 8. Remaining issues before connecting
+## 8. Remaining issues
 
 1. ~~**Hotlinked images.**~~ Done: real items use the thumbnail the server returns (YouTube's own), the landing background is plain CSS, and the unused sample data was deleted. The policy allows no other image host, and `pnpm check:csp` fails if one comes back.
 2. **Indexing.** `.figma/make/site.json` sets `robots.index` to `false`. Flip it for the public landing page; the app screens should stay `noindex`.
 3. **SEO of the landing page.** A single-page app is weak for search. If organic traffic matters, serve the landing page as static HTML or pre-render it.
-4. **Service status.** Settings and the Dashboard now load yt-dlp, ffmpeg and Deno from `GET /api/system/status`.
-5. **Cleanup.** Hide the Design System route in production, and remove unused Figma Make files if you stop using Figma Make.
-6. **Git LFS rules.** The root `.gitattributes` (generated by Figma Make) sends images through Git LFS. Install Git LFS, or delete the file if you would rather store images normally.
-7. **Accessibility pass.** Check keyboard navigation, focus order in modals and the drawer, and that status is not shown by colour alone (the PRD targets WCAG 2.1 AA).
-8. **Tests.** There are none; add component tests for the Download options, Queue states and Transcript statuses once the API is connected.
+4. **Cleanup.** Remove unused Figma Make files if you stop using Figma Make.
+5. **Git LFS rules.** The root `.gitattributes` (generated by Figma Make) sends images through Git LFS. Install Git LFS, or delete the file if you would rather store images normally.
+6. ~~**Accessibility pass.**~~ Done on December 25, 2026 against WCAG 2.2 AA: every screen, both themes, desktop and phone (axe-core, plus keyboard tests in Chrome). Not done: a session with a real screen reader (NVDA or VoiceOver). To keep it that way: give every field and `SegmentedControl` a label, use `ChoiceGroup` around chips, use `--field-border` for edges people must see, never switch off the `:focus-visible` outline, and call `focusMain()` when a pressed button disappears.
+7. **Component tests.** Download, Transcripts, Queue, the bell, batch links, keyboard use, Code Extractor, Convert, Dashboard and the landing page are covered (`pnpm test`). Of Settings only the parts used by the other tests are.

@@ -53,7 +53,7 @@ Priority: **P0** = launch, **P1** = soon after launch, **P2** = later.
 | FR-1 | Detect video, playlist, channel (@handle, /channel/UC, /c/) and plain video ID from one input | P0 |
 | FR-2 | Preview without downloading: title, channel, thumbnail, item count, durations | P0 |
 | FR-3 | Friendly validation errors for private, removed, age-restricted and members-only videos | P0 |
-| FR-4 | Paste several URLs at once (batch) | P1 |
+| FR-4 | Paste several URLs at once (batch) | P1 (done) |
 
 ### 5.2 Downloads
 
@@ -79,7 +79,7 @@ Priority: **P0** = launch, **P1** = soon after launch, **P2** = later.
 | FR-17 | Optional timestamps; one combined markdown file per channel or playlist | P0 |
 | FR-18 | Per-video status badges: ok, cached, captions disabled, no transcript, unavailable, age restricted, blocked, error | P0 |
 | FR-19 | In-app viewer with search, copy, and export | P0 |
-| FR-20 | Full-text search across all of a user's transcripts | P1 |
+| FR-20 | Full-text search across all of a user's transcripts | P1 (done) |
 | FR-21 | Advanced settings: workers, delay, retries, proxy (limits enforced by the server) | P1 |
 
 ### 5.4 Code Extractor
@@ -92,7 +92,7 @@ Priority: **P0** = launch, **P1** = soon after launch, **P2** = later.
 | FR-25 | Collect GitHub links found in descriptions and pinned comments and list them per video | P0 |
 | FR-26 | Download linked public GitHub repositories as ZIP files (size cap, public only) | P1 |
 | FR-27 | Language profiles: Java first, then Python, JavaScript and C++, plus auto-detect | P1 |
-| FR-28 | Beta: find code shown on screen using Watch Skill frames and OCR, with an accuracy warning | P2 |
+| FR-28 | Beta: find code shown on screen using pictures of the video and OCR (Tesseract), with an accuracy warning | P2 (done, Beta) |
 
 ### 5.5 Convert
 
@@ -100,7 +100,7 @@ Priority: **P0** = launch, **P1** = soon after launch, **P2** = later.
 |---|---|---|
 | FR-29 | Convert a finished job's video to MP3 or M4A | P0 |
 | FR-30 | Convert to MP4 or WebM, bitrate options and size estimate | P1 |
-| FR-31 | Convert an uploaded local file | P2 |
+| FR-31 | Convert an uploaded local file | P2 (done) |
 
 ### 5.6 Queue and files
 
@@ -110,7 +110,7 @@ Priority: **P0** = launch, **P1** = soon after launch, **P2** = later.
 | FR-33 | *Retired.* Storage meter and quota display. Replaced by fixed per-visitor and per-server disk limits, with a clear error when one is reached | Done |
 | FR-34 | Queue with states (queued, running, paused, completed, failed), progress, speed, ETA, pause, resume, cancel, retry, delete, and a log console | P0 (done) |
 | FR-35 | *Retired.* History table. The Queue lists the session's jobs from the last 24 hours; after that they are gone | Done |
-| FR-36 | Browser notification when a long job finishes. Email notification is retired (no accounts) | P1 |
+| FR-36 | Browser notification when a long job finishes. Email notification is retired (no accounts) | P1 (done) |
 | FR-37 | *Retired.* Tags and collections | Done |
 
 ### 5.7 Settings and cookies

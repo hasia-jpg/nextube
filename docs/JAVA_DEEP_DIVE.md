@@ -329,8 +329,9 @@ The reason links exist at all: a browser downloads with a plain `<a href>`, whic
 - **`AccessGate`** + **`AccessGateConfig`**: when `nextube.access-code` is set, an interceptor on `/api/**` calls `gate.allows(request)` and throws `ACCESS_REQUIRED` if false. Exempt: `OPTIONS`, `/api/access`, `/api/files/**`. A *wrong* code (not a missing one) is counted against the address. It is an **interceptor, not a servlet filter**, so the thrown exception goes through `ApiExceptionHandler` and the CORS headers are already on the response.
 - **`CorsConfig`**: allows the configured origins, methods `GET POST PUT DELETE OPTIONS`, and the headers `Content-Type`, `Accept`, `X-Nextube-Session`, `X-Nextube-Access`. In production the Vercel rewrite makes calls same-origin, so CORS only matters when calling the backend directly.
 - **`CookiesController`**: `GET`/`PUT`/`DELETE /api/cookies`. `PUT` reads the body itself with a hard cap (`readNBytes(MAX + 1)` after checking `Content-Length`), cleans it with `CookieFile`, stores it, and returns counts, never content.
-- **`FilesController`**: lists files with signed links, deletes a finished job (`manager.delete` first, which refuses unfinished jobs, then `storage.deleteJob`), and serves `/api/files/{token}`: a file as `FileSystemResource` (Spring answers `Range` requests itself) or a ZIP as `StreamingResponseBody`, both with `nosniff` and `no-store`.
-- **`SystemController`** / **`ToolStatusService`**: runs `yt-dlp --version`, `ffmpeg -version` and `deno --version` through `ProcessRunner` and parses them with `ToolVersions`.
+- **`FilesController`**: lists files with signed links, deletes a finished job (`manager.delete` first, which refuses unfinished jobs, then `storage.deleteJob`), and serves `/api/files/{token}`: a file as `FileSystemResource` (Spring answers `Range` requests itself) or a ZIP written straight to the response, both with `nosniff` and `no-store`.
+- **`UploadController`**: `POST /api/uploads?name=` streams the raw request body to disk and registers it as a finished job (`JobManager.addFinished`), so a file from the person's own computer can be converted like any other. Checks the name, the size limit and the visitor's space (again every 64 MB); a half-sent file is deleted.
+- **`SystemController`** / **`ToolStatusService`**: runs `yt-dlp --version`, `ffmpeg -version`, `deno --version` and `tesseract --version` through `ProcessRunner` and parses them with `ToolVersions`.
 
 ---
 
@@ -370,11 +371,13 @@ stop check -> already blocked? mark SKIPPED -> invalid id? ERROR
 
 **`LineScorer`** classifies each line as `CODE`, `PROSE`, `BLANK` or `NEUTRAL` from weighted signals: a trailing `;` or brace, a language *starter* regex (`public class`, `def x(`, `const x`, `#include`), assignments and operators, indentation, versus links, timestamps, social-media phrases and long sentences. Comment lines are `NEUTRAL` so they can sit inside a block but never start or end one.
 
-**`CodeFinder`** turns classified lines into blocks: consecutive `CODE` lines, bridging a small gap of blank/neutral lines (a larger gap while a `{` is still open, tracked by brace depth), ended by a `PROSE` line. The block is cut from its first to its last code line. `best` picks the block with the most code lines; `detect` names the language by counting each language's *signature* regexes.
+**`CodeFinder`** turns classified lines into blocks: consecutive `CODE` lines, bridging comments and a small gap of blank/neutral lines (a larger gap while a `{` is still open, tracked by brace depth), ended by a `PROSE` line. The block is cut from its first to its last code line. `best` picks the block with the most code lines; `detect` names the language by counting each language's *signature* regexes.
 
-**`JavaWrapper`**: if the code already declares a type, leave it (the public type names the file: `Account.java`); otherwise hoist imports and wrap either in `public class Main { ... }` (when the first code line looks like a method) or in a `main` method (loose statements), dedenting first.
+**`JavaWrapper`**: if the code already declares a type, leave it (the public type names the file: `Account.java`); otherwise hoist imports and wrap either in `public class Main { ... }` (when the first code line looks like a method) or in a `main` method (loose statements), dedenting first. `split` cuts code with several public classes into one file each.
 
 **`GitHubLinks`**, **`CodeExtractor`** (description, then pinned comment, then uploader comments; description kept as fallback) and **`CodeRunner`** (one `--dump-json` per video, optionally `--write-comments`; writes `NN_Title/<file>`, `description.txt`, `github_links.txt`, `index.csv`).
+
+**`ScreenReader`** and **`ScreenText`** (Beta, only when asked and only when the text has no code): ffmpeg takes a picture every few seconds, Tesseract reads each one as a table of words with positions, `ScreenText` turns the positions back into indentation and drops line numbers, `CodeFinder` picks out the code, and `merge` drops views whose lines were already seen. It compares with everything kept so far, not only the previous view, so slow scrolling loses nothing.
 
 ### 9.3 `convert`
 

@@ -34,13 +34,13 @@ Or with Docker Compose from the repository root, which also sets the usual varia
 docker compose up --build
 ```
 
-`bash scripts/smoke-container.sh nextube-server` does the whole check for you: it starts the image, waits until it is healthy, and fails if yt-dlp, ffmpeg or Deno is not ready, if the API does not answer in its documented shape, or if the cookies endpoint is missing. The CI job runs the same script. Use `--init` (or `init: true` in Compose) so child processes of yt-dlp and ffmpeg are always reaped.
+`bash scripts/smoke-container.sh nextube-server` does the whole check for you: it starts the image, waits until it is healthy, and fails if yt-dlp, ffmpeg, Deno or Tesseract is not ready, if the API does not answer in its documented shape, or if the cookies endpoint is missing. The CI job runs the same script. Use `--init` (or `init: true` in Compose) so child processes of yt-dlp and ffmpeg are always reaped.
 
 If the build stops at a `curl` step with **exit code 92** (or 35, 56), the download from GitHub was cut off by your network (Docker Desktop, a VPN or a proxy). The Dockerfile already retries over HTTP/1.1; if it still fails, turn the VPN off, run `docker build` again (earlier layers are cached), or build on another network. Exit code 6 or 7 means GitHub cannot be reached at all.
 
 To pin yt-dlp (for example to go back after a bad release), build with `docker build --build-arg YTDLP_VERSION=2026.01.01 -t nextube-server server`; the default is the newest release.
 
-The status should show `ytDlpReady`, `ffmpegReady` and `denoReady` as true (yt-dlp needs Deno for YouTube; the Docker image must install it). Then deploy the same image to any container host (Fly.io, Railway, Render, a VPS). Give it:
+The status should show `ytDlpReady`, `ffmpegReady`, `denoReady` and `tesseractReady` as true (yt-dlp needs Deno for YouTube; Tesseract is only for finding code on screen; the Docker image installs both). Then deploy the same image to any container host (Fly.io, Railway, Render, a VPS). Give it:
 
 - about 1 GB of memory or more (the JVM and ffmpeg together),
 - enough disk at `/data`: at least `NEXTUBE_MAX_TOTAL_BYTES` (20 GiB by default) plus a few GB of room for merges. It does not need to survive restarts,
@@ -65,7 +65,7 @@ The image is built from `server/Dockerfile`. It installs yt-dlp and Deno as the 
 | `NEXTUBE_MAX_JOB_BYTES` | 2147483648 (2 GiB) | Everything one job writes |
 | `NEXTUBE_PROXY` | empty (none) | A proxy for every yt-dlp call, such as `http://user:pass@host:port` or `socks5://host:1080`. For when YouTube blocks the server's own address. Restart after changing it |
 | `NEXTUBE_ACCESS_CODE` | empty (open) | Closes the site: every API call needs this code, and the page asks for it first. See "Closing the site" below |
-| `NEXTUBE_TRUST_FORWARDED_FOR` | `false` | Set to `true` when the backend sits behind Vercel or another proxy you control, so the per-address limits count each visitor instead of the proxy. Never set it if clients can reach the backend directly: they could send any address and slip past the limit |
+| `NEXTUBE_TRUST_FORWARDED_FOR` | `false` | Set to `true` when the backend sits behind Vercel or another proxy you control, so the per-address limits count each visitor instead of the proxy. Never set it if clients can reach the backend directly: they could send any address and slip past the limit. A Cloudflare Tunnel address counts as direct: Cloudflare keeps the address a visitor makes up and only adds the real one after it (tested), so leave it `false` there. All visitors then share one limit |
 
 ## Where to run the backend
 
@@ -77,13 +77,13 @@ The frontend is a static site, so Vercel is fine for it. The backend is the part
 | **A cloud container host or VPS** (Fly.io, Railway, Render, a VPS) | Highest: data-centre addresses are often refused with "not a bot" or HTTP 429 | A few dollars a month; easiest to keep running | A closed site (access code) used by people you know, ideally with `NEXTUBE_PROXY` set to a residential or rotating proxy you pay for |
 | **Cloud host + proxy** | Depends on the proxy; the proxy's own rules and price apply | Proxy fee on top; traffic goes through it | Anything public-facing that must stay up |
 
-Whichever you choose, set `NEXTUBE_DOWNLOAD_SECRET`, set `NEXTUBE_TRUST_FORWARDED_FOR=true` only when the backend is reachable *only* through Vercel or the tunnel, and consider `NEXTUBE_ACCESS_CODE` before publishing the address.
+Whichever you choose, set `NEXTUBE_DOWNLOAD_SECRET`, set `NEXTUBE_TRUST_FORWARDED_FOR=true` only when nobody can reach the backend except through Vercel (not with a tunnel, whose own address is public), and consider `NEXTUBE_ACCESS_CODE` before publishing the address.
 
 **Home computer plus a Cloudflare Tunnel (a first deployment worth trying).** The tunnel gives your local backend a public HTTPS address without opening a port on your router.
 
 1. Run the backend: `docker compose up --build -d`. Check it with `curl http://localhost:8080/api/system/status`.
-2. Install `cloudflared` (Cloudflare's tunnel program) and, for a quick test, run `cloudflared tunnel --url http://localhost:8080`. It prints a temporary `https://....trycloudflare.com` address. That address changes every time, so it is for testing only; a permanent address needs a free Cloudflare account and a domain you own (see Cloudflare's "Create a tunnel" guide).
-3. Put that address in the `destination` of the rewrite in `vercel.json` (section 2), deploy the frontend, then run the live check against the public site with `--server https://your-site`.
+2. Install `cloudflared` (Cloudflare's tunnel program) and, for a quick test, run `cloudflared tunnel --url http://localhost:8080`. It prints a temporary `https://....trycloudflare.com` address. That address changes every time, so it is for testing only; a permanent address needs a free Cloudflare account and a domain you own (see Cloudflare's "Create a tunnel" guide). **Two limits to expect:** these quick tunnels do not pass on live events, so the progress bar stays at 0% until the job is finished and then jumps to 100% (tested; reload the page to see where it is), and Cloudflare limits uploads to 100 MB on its free plan. Judge the live progress on the permanent address, not on the quick one.
+3. Put that address in the `destination` of the rewrite in `vercel.json` (section 2), deploy the frontend, then run the live check against the public site with `--server https://your-site` (add `--skip events` while you use a quick tunnel).
 4. Keep the computer awake and Docker running; if it restarts, the queue is empty (see "Read this first").
 
 Use short videos you have the right to download while testing, and read the legal note at the top before you share the address with anyone.
@@ -144,7 +144,7 @@ By default anyone who finds the address can use the site and spend your bandwidt
 
 - **What happens:** the page asks for the code before anything else and remembers it in that browser. Every API call carries it in the `X-Nextube-Access` header. The live progress stream cannot send headers, so for that one address the code travels in the URL (`?access=`); this means it can show up in the logs of a proxy in front of the server, so treat the code as a password you can change, not a secret that must never leak.
 - **What is not covered:** `/api/files/...` download links (each is signed and expires after 10 minutes, and a browser cannot add a header to a link), `/api/access` (the page asks it whether a code is needed) and `/actuator/health`.
-- **Wrong guesses:** a wrong code counts against the visitor's address, and after 10 wrong codes in a minute (`nextube.limits.access-failures-per-minute`) that address gets "too many requests". For this to work the server must see each visitor's real address: see `NEXTUBE_TRUST_FORWARDED_FOR` above.
+- **Wrong guesses:** a wrong code counts against the visitor's address, and after 10 wrong codes in a minute (`nextube.limits.access-failures-per-minute`) that address gets "too many requests". While `NEXTUBE_TRUST_FORWARDED_FOR` is `false` behind a proxy or tunnel, all visitors count as one address, so ten wrong codes make everyone wait for that minute. That is the safe side: setting it to `true` where visitors can reach the backend directly lets them guess without a limit. A long random code is the real protection.
 - **Changing it:** set a new value and restart. Everyone is asked for the new code on their next call; their jobs are not affected.
 - **Check it:** `bash scripts/smoke-container.sh nextube-server` starts a second copy with a code and checks that a call without it gets `401 access_required`, with it works, and `/api/access` reports `granted` correctly.
 
@@ -158,7 +158,9 @@ This is a shared password, not a login: it keeps strangers out, but anyone you g
 - If you add a new outside source (another font host, another image site), add it to the matching directive, or the browser will block it silently. The page loads no photos from other sites; the landing page background is plain CSS, and `pnpm check:csp` fails if an Unsplash image or a Google font link reappears.
 - The headers apply to pages served by Vercel. If you serve the frontend elsewhere, set the same headers there.
 
-## If the live progress stalls on Vercel
+## If the live progress stalls, or large uploads are cut off, on Vercel
+
+A file that someone uploads to convert also travels through the rewrite, and a proxy may refuse or cut off a large one. Try it with a file of the size you expect.
 
 Call the backend directly instead of through the rewrite:
 

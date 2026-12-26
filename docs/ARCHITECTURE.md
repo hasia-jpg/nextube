@@ -13,14 +13,14 @@ Version 0.2 · December 7, 2026. Replaces the draft of November 17, which assume
 
 ## 2. What we build on
 
-The downloader is ported. The transcript and code tools are still to port; fetch their repositories again for that. A Python prototype of the download service is kept in `reference/python-server/` as a test oracle; do not extend it.
+The downloader, transcript and code tools are ported. A Python prototype of the download service is kept in `reference/python-server/` as a test oracle; do not extend it.
 
 | Asset | Behaviour to keep | Becomes in Java |
 |---|---|---|
 | **Playlist and Channel Downloader CLI** (Python, yt-dlp, ffmpeg) | Quality best/1080p/720p/480p/360p; audio-only mp3/m4a; .srt subtitles (manual first, then auto); embedded cover art, chapters and tags; speed limit; resume; retry passes; skip finished videos; repair of split audio/video files | `downloader` package: maps options to yt-dlp arguments (format selectors, subtitle flags, archive file), parses progress from `--progress-template` output, retries and repairs through ffmpeg. The reference server already defines the option names and job states |
 | **YouTube Transcript Downloader** (Python, youtube-transcript-api) | Formats txt, md, json, srt, vtt; optional [mm:ss] timestamps; combined markdown per channel; language priority with any-language fallback; per-video status (ok, cached, disabled, no_transcript, unavailable, age_restricted, blocked, skipped, error); backoff and clean stop when blocked | `transcripts` package: fetches captions with yt-dlp (`--skip-download --write-subs --write-auto-subs`), parses them to segments, renders the formats and keeps the same statuses. There is no Java version of youtube-transcript-api, so parity is checked against the Python tool on a sample of videos before cutover |
 | **YouTube Java Extractor** (Python; despite the name, the code is Python) | Scores each description line as code or prose, cuts out code regions, wraps snippets in a class; searches description, then pinned comment, then uploader comments; saves 01_title/Main.java | `code` package: reads description and comments from yt-dlp JSON (`--write-comments`), ports the line-scoring heuristic, adds language profiles and GitHub link collection. Sample descriptions become test fixtures |
-| **Watch Skill** (oxbshw/watch-skill, Python, optional) | Frames, OCR and transcripts with timestamps | Optional and likely dropped. If kept, it stays a Python sidecar that the backend calls; nothing else depends on Python |
+| **Tesseract** (optional, Beta) | Reads code from pictures of a video | The backend starts it as a program, like ffmpeg. Chosen over Watch Skill, which would have needed a second Python service |
 
 ## 3. System overview
 
@@ -31,7 +31,7 @@ The downloader is ported. The transcript and code tools are still to port; fetch
  Spring Boot API (Java 21), one instance
     |-- JobManager        job state in memory, at most N running at once
     |-- DownloadRunner    builds yt-dlp arguments, parses progress, retries
-    |-- ProcessRunner     starts yt-dlp / ffmpeg / deno without a shell
+    |-- ProcessRunner     starts yt-dlp / ffmpeg / deno / tesseract without a shell
     |-- JobStorage        <data-dir>/sessions/<hash of session>/<jobId>/files
     |-- Janitor           deletes expired jobs, orphan folders, over-quota data
     v
@@ -75,7 +75,7 @@ The port is done one tool at a time, behind small interfaces, with the Python im
 - **Errors are data.** yt-dlp's stderr is classified into a `ReasonCode` (private, unavailable, age_restricted, members_only, blocked, timeout, and so on). Each code has an HTTP status and a plain-language message the UI can show.
 - **Progress events.** Modules report through a small event sink (`item_started`, `progress`, `item_done`, `item_failed`, `log`); the job manager keeps them on the job and streams them to the browser over SSE.
 - **Parity tests.** For each Python test there is a JUnit test with the same inputs and expected outputs. The Python tool and the Java code are also run on a fixed sample of real videos, and the results are compared before the Python version is retired.
-- **Order of work.** URLs and inspect, download options and runner, job queue and SSE, file delivery and clean-up (all done); then transcripts, code extraction, conversion.
+- **Order of work.** URLs and inspect, download options and runner, job queue and SSE, file delivery and clean-up, transcripts, code extraction, conversion (all done).
 
 ## 7. Job lifecycle
 
@@ -97,12 +97,14 @@ The port is done one tool at a time, behind small interfaces, with the Python im
 | `POST /api/jobs/{id}/pause`, `resume`, `cancel`, `retry` | Control a job |
 | `GET /api/jobs/{id}/events` | Live events over SSE (session id as a query parameter) |
 | `GET /api/jobs/{id}/files` | Finished files with signed links, plus a ZIP link |
+| `POST /api/uploads?name=` | The visitor's own audio or video file as the raw request body; answers with a finished job (201) |
 | `GET /api/files/{token}` | Serves a signed link; no header needed |
 | `DELETE /api/jobs/{id}` | Remove a finished job and its files |
+| `GET /api/transcripts/search?q=` | Find a phrase in the session's transcripts |
 | `GET /api/system/status` | yt-dlp, ffmpeg and Deno readiness and versions |
 | `PUT`, `GET`, `DELETE /api/cookies` | The session's cookies.txt (cleaned, expires in 24 hours) |
 
-All job endpoints need the `X-Nextube-Session` header. A job that belongs to another session is answered exactly like one that does not exist (`404 job_not_found`). Errors have one shape: `{"code", "message"}`. Transcript, code and convert endpoints do not exist yet.
+All job endpoints need the `X-Nextube-Session` header. A job that belongs to another session is answered exactly like one that does not exist (`404 job_not_found`). Errors have one shape: `{"code", "message"}`. Transcript, code and convert jobs use `POST /api/jobs` with a `type`.
 
 ## 9. Storage and layout
 
