@@ -20,7 +20,6 @@ import dev.nextube.transcripts.TranscriptRunner;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.io.IOException;
 import java.util.List;
@@ -69,11 +68,11 @@ public class JobsController {
     }
 
     /**
-     * Only {@code url} is required. Everything inside {@code options} is optional and validated when the
+     * Only {@code url} is required (not for a convert job, which reads files). Everything inside {@code options} is optional and validated when the
      * JSON is read ({@link DownloadOptions}).
      */
     public record CreateJobRequest(String type,
-                                   @NotBlank @Size(max = 500) String url,
+                                   @Size(max = 500) String url,
                                    @Size(max = 200) String title,
                                    @Size(max = 500) String thumbnail,
                                    @Valid DownloadOptions options,
@@ -90,13 +89,9 @@ public class JobsController {
     public record ConvertSettings(String format, Integer audioKbps, String videoQuality) {
     }
 
-    /** Files with these endings can be converted; anything else is refused. */
-    private static final java.util.Set<String> MEDIA_EXTENSIONS = java.util.Set.of("mp4", "mkv", "webm", "mov", "avi",
-            "flv", "m4v", "mpg", "mpeg", "3gp", "m4a", "mp3", "opus", "ogg", "oga", "wav", "flac", "aac", "wma");
-
     /** The settings of a code job; anything left out takes the default (see {@link CodeOptions}). */
     public record CodeSettings(String language, Boolean wrapInClass, Boolean searchComments, Integer minCodeLines,
-                               Integer delayMillis, Integer retries, Boolean downloadRepos) {
+                               Integer delayMillis, Integer retries, Boolean downloadRepos, Boolean readScreen) {
     }
 
     /** The settings of a transcript job; anything left out takes the default (see {@link TranscriptOptions}). */
@@ -218,10 +213,7 @@ public class JobsController {
         }
         List<ConvertRunner.Input> inputs = new java.util.ArrayList<>();
         for (String relative : wanted) {
-            String name = relative == null ? "" : relative.substring(relative.lastIndexOf('/') + 1);
-            String extension = name.lastIndexOf('.') > 0
-                    ? name.substring(name.lastIndexOf('.') + 1).toLowerCase(java.util.Locale.ROOT) : "";
-            if (!MEDIA_EXTENSIONS.contains(extension)) {
+            if (!ConvertOptions.isMedia(relative)) {
                 throw new NextubeException(ReasonCode.INVALID_OPTIONS, "Only audio and video files can be converted.");
             }
             java.nio.file.Path file = storage.resolveFile(ownerKey, request.sourceJobId(), relative)
@@ -248,7 +240,11 @@ public class JobsController {
         CodeOptions options = c == null
                 ? CodeOptions.defaults()
                 : CodeOptions.of(c.language(), c.wrapInClass(), c.searchComments(), c.minCodeLines(), c.delayMillis(),
-                        c.retries(), c.downloadRepos());
+                        c.retries(), c.downloadRepos(), c.readScreen());
+        if (options.readScreen() && ids.size() > CodeOptions.MAX_SCREEN_VIDEOS) {
+            throw new NextubeException(ReasonCode.LIMIT_REACHED, "The picture can be read for at most "
+                    + CodeOptions.MAX_SCREEN_VIDEOS + " videos at a time. Untick some and try again.");
+        }
 
         List<String> titles = request.videoTitles() == null ? List.of() : request.videoTitles();
         java.util.Map<String, String> titleById = new java.util.HashMap<>();

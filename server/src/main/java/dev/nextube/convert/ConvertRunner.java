@@ -26,7 +26,7 @@ import java.util.Map;
 import java.util.OptionalDouble;
 
 /**
- * Converts files that already exist (the finished files of one of the person's own jobs) with ffmpeg, one
+ * Converts files that already exist (from one of the person's own finished jobs or uploads) with ffmpeg, one
  * after the other, into this job's {@code files} folder.
  *
  * <p>The inputs are paths the server resolved and checked when the job was created; they never come from
@@ -213,7 +213,8 @@ public final class ConvertRunner {
         if (all.contains("does not contain any stream") || all.contains("matches no streams")) {
             return audioTarget ? "this file has no sound to extract." : "this file has no video to convert.";
         }
-        if (all.contains("invalid data found") || all.contains("moov atom not found")) {
+        if (all.contains("invalid data found") || all.contains("moov atom not found")
+                || all.contains("not on whitelist")) {
             return "the file is damaged or is not a media file.";
         }
         if (all.contains("no space left")) {

@@ -63,3 +63,5 @@ nextube:
     timeout-seconds: 60
   ffmpeg:
     path: ffmpeg
+  tesseract:
+    path: tesseract

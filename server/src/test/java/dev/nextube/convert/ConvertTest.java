@@ -50,7 +50,8 @@ class ConvertTest {
     // ---- ffmpeg arguments ------------------------------------------------------------------------------
 
     private static final String[] HEAD = {"ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "info",
-            "-progress", "pipe:1", "-nostats", "-i", Path.of("/in/a.mp4").toString(), "-sn", "-dn"};
+            "-progress", "pipe:1", "-nostats", "-protocol_whitelist", "file", "-format_whitelist",
+            FfmpegArgs.SAFE_INPUT.get(3), "-i", Path.of("/in/a.mp4").toString(), "-sn", "-dn"};
 
     private static List<String> expected(String... tail) {
         List<String> all = new ArrayList<>(List.of(HEAD));

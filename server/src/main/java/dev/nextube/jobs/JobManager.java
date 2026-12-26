@@ -164,10 +164,25 @@ public final class JobManager implements AutoCloseable {
     public JobView create(String owner, NewJob spec) {
         synchronized (lock) {
             checkRoomFor(owner);
-            Job job = new Job(UUID.randomUUID().toString().replace("-", "").substring(0, 12),
-                    owner, nextSequence++, spec, now());
+            Job job = new Job(newId(), owner, nextSequence++, spec, now());
             jobs.put(job.id, job);
             schedule(job);
+            return view(job);
+        }
+    }
+
+    public static String newId() {
+        return UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    }
+
+    /** Lists files that are already in place (an upload) as a finished job. {@code id} comes from {@link #newId()}. */
+    public JobView addFinished(String owner, String id, NewJob spec) {
+        synchronized (lock) {
+            Job job = new Job(id, owner, nextSequence++, spec, now());
+            job.state = JobState.COMPLETED;
+            job.progress = 100.0;
+            markFinished(job);
+            jobs.put(id, job);
             return view(job);
         }
     }

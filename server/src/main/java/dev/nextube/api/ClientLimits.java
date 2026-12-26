@@ -10,7 +10,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Per-address request limits for the two expensive calls: looking a link up and creating a job. With no
+ * Per-address request limits for the expensive calls: looking a link up, creating a job and
+ * searching transcripts. With no
  * accounts this is what stops one visitor from flooding the server.
  *
  * <p>Behind a proxy (Vercel, a container host) every request arrives from the proxy's address, so the
@@ -25,8 +26,12 @@ public class ClientLimits {
     /** Hex digits, colons and dots, with at least one colon: so words such as "bad" or "face" do not pass. */
     private static final Pattern IPV6 = Pattern.compile("^(?=.*:)[0-9A-Fa-f:.]{2,45}$");
 
+    /** A transcript search reads many files, so it has a limit of its own. */
+    static final int SEARCHES_PER_MINUTE = 30;
+
     private final RateLimiter inspectLimiter;
     private final RateLimiter createLimiter;
+    private final RateLimiter searchLimiter = new RateLimiter(SEARCHES_PER_MINUTE, Duration.ofMinutes(1));
     private final boolean trustForwardedFor;
 
     public ClientLimits(
@@ -46,6 +51,11 @@ public class ClientLimits {
     /** @throws NextubeException {@link ReasonCode#RATE_LIMITED} when this address created too many jobs */
     public void checkCreate(HttpServletRequest request) {
         check(createLimiter, request);
+    }
+
+    /** @throws NextubeException {@link ReasonCode#RATE_LIMITED} when this address searched too often */
+    public void checkSearch(HttpServletRequest request) {
+        check(searchLimiter, request);
     }
 
     /** The address this request counts against (see the class comment on proxies). */

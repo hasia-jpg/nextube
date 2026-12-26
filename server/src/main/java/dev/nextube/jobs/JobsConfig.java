@@ -4,6 +4,7 @@ import dev.nextube.core.DownloadLimits;
 import dev.nextube.download.DownloadRunner;
 import dev.nextube.process.StreamingProcess;
 import dev.nextube.code.CodeRunner;
+import dev.nextube.code.ScreenReader;
 import dev.nextube.convert.ConvertRunner;
 import dev.nextube.storage.CookieStore;
 import dev.nextube.storage.JobStorage;
@@ -29,6 +30,7 @@ public class JobsConfig {
             DownloadLimits downloadLimits,
             @Value("${nextube.ytdlp.path:yt-dlp}") String ytDlpPath,
             @Value("${nextube.ffmpeg.path:ffmpeg}") String ffmpegPath,
+            @Value("${nextube.tesseract.path:tesseract}") String tesseractPath,
             @Value("${nextube.proxy:}") String proxySetting,
             @Value("${nextube.jobs.max-concurrent:2}") int maxConcurrent,
             @Value("${nextube.jobs.max-log-lines:500}") int maxLogLines,
@@ -40,7 +42,8 @@ public class JobsConfig {
         DownloadRunner runner = new DownloadRunner(ytDlpPath, process, downloadLimits);
         JsonParser json = JsonParserFactory.getJsonParser();
         TranscriptRunner transcripts = new TranscriptRunner(ytDlpPath, process, json::parseMap, Sleeper.REAL);
-        CodeRunner codeRunner = new CodeRunner(ytDlpPath, process, json::parseMap, Sleeper.REAL);
+        CodeRunner codeRunner = new CodeRunner(ytDlpPath, process, json::parseMap, Sleeper.REAL,
+                new ScreenReader(ffmpegPath, tesseractPath, process), downloadLimits);
         ConvertRunner convertRunner = new ConvertRunner(ffmpegPath, process);
         return new JobManager((job, attempt, ctx) -> {
                     Path jobDir = storage.jobDir(JobStorage.keyOf(job.owner()), job.jobId());

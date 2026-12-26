@@ -13,12 +13,21 @@ import java.util.List;
  */
 public final class FfmpegArgs {
 
+    /**
+     * An uploaded file can be anything with a media name. A playlist (HLS, concat) could make ffmpeg open other
+     * files or addresses of the server, so only plain media formats, read from disk, are accepted.
+     */
+    static final List<String> SAFE_INPUT = List.of("-protocol_whitelist", "file", "-format_whitelist",
+            "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,flv,mpeg,mpegvideo,mpegts,mp3,ogg,wav,flac,aac,asf");
+
     private FfmpegArgs() {
     }
 
     public static List<String> build(String ffmpeg, ConvertOptions options, Path input, Path output) {
         List<String> cmd = new ArrayList<>(List.of(ffmpeg, "-hide_banner", "-nostdin", "-y", "-loglevel", "info",
-                "-progress", "pipe:1", "-nostats", "-i", input.toString(), "-sn", "-dn"));
+                "-progress", "pipe:1", "-nostats"));
+        cmd.addAll(SAFE_INPUT);
+        cmd.addAll(List.of("-i", input.toString(), "-sn", "-dn"));
         String audio = options.audioKbps() + "k";
         switch (options.format()) {
             case MP3 -> cmd.addAll(List.of("-vn", "-c:a", "libmp3lame", "-b:a", audio));

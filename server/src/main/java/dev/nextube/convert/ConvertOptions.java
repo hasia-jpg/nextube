@@ -4,6 +4,7 @@ import dev.nextube.core.NextubeException;
 import dev.nextube.core.ReasonCode;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * What a person asks of a convert job.
@@ -16,6 +17,16 @@ public record ConvertOptions(ConvertFormat format, int audioKbps, String videoQu
     public static final List<Integer> AUDIO_KBPS = List.of(96, 128, 160, 192, 256, 320);
     public static final List<String> VIDEO_QUALITIES = List.of("high", "balanced", "compact");
     public static final int MAX_FILES = 50;
+
+    private static final Set<String> MEDIA_EXTENSIONS = Set.of("mp4", "mkv", "webm", "mov", "avi", "flv", "m4v", "mpg",
+            "mpeg", "3gp", "m4a", "mp3", "opus", "ogg", "oga", "wav", "flac", "aac", "wma");
+
+    /** True for a file name (or a path with {@code /}) with an ending that can be converted. */
+    public static boolean isMedia(String path) {
+        String name = path == null ? "" : path.substring(path.lastIndexOf('/') + 1);
+        int dot = name.lastIndexOf('.');
+        return dot > 0 && MEDIA_EXTENSIONS.contains(name.substring(dot + 1).toLowerCase(Locale.ROOT));
+    }
 
     public static ConvertOptions defaults() {
         return new ConvertOptions(ConvertFormat.MP3, 192, "balanced");
