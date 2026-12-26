@@ -11,6 +11,8 @@ import dev.nextube.storage.DownloadLinks.Target;
 import dev.nextube.storage.JobStorage;
 import dev.nextube.storage.StoredFile;
 import dev.nextube.storage.ZipStreamer;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import org.springframework.core.io.FileSystemResource;
@@ -24,7 +26,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 /**
  * Getting the results out: list a job's files, delete a job with its files, and fetch a file or a ZIP.
@@ -82,9 +83,16 @@ public class FilesController {
         storage.deleteJob(JobStorage.keyOf(owner), id);
     }
 
-    /** Serves what a signed link allows. Needs no header: the link is the permission. */
+    /**
+     * Serves what a signed link allows. Needs no header: the link is the permission.
+     *
+     * <p>The ZIP is written straight to the response, and then there is no entity to return. Spring picks
+     * the writer for a {@code StreamingResponseBody} by the declared return type, so one behind a wildcard is
+     * refused; writing directly also has no async timeout to cut a large ZIP short.
+     */
     @GetMapping("/files/{token}")
-    public ResponseEntity<?> download(@PathVariable String token) {
+    public ResponseEntity<?> download(@PathVariable String token, HttpServletResponse response)
+            throws IOException {
         DownloadLinks.Verification check = links.verifyDetailed(token);
         if (check.expired()) {
             throw new NextubeException(ReasonCode.LINK_EXPIRED);
@@ -105,13 +113,13 @@ public class FilesController {
         if (storage.listFiles(target.ownerKey(), target.jobId()).isEmpty()) {
             throw new NextubeException(ReasonCode.FILE_NOT_FOUND);
         }
-        StreamingResponseBody body = out -> ZipStreamer.write(storage, target.ownerKey(), target.jobId(), out);
-        return ResponseEntity.ok()
-                .contentType(MediaType.APPLICATION_OCTET_STREAM)
-                .header("Content-Disposition", ContentDispositions.attachment("nextube-" + target.jobId() + ".zip"))
-                .header("X-Content-Type-Options", "nosniff")
-                .header("Cache-Control", "private, no-store")
-                .body(body);
+        response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);
+        response.setHeader("Content-Disposition",
+                ContentDispositions.attachment("nextube-" + target.jobId() + ".zip"));
+        response.setHeader("X-Content-Type-Options", "nosniff");
+        response.setHeader("Cache-Control", "private, no-store");
+        ZipStreamer.write(storage, target.ownerKey(), target.jobId(), response.getOutputStream());
+        return null; // already written
     }
 
     private String urlFor(Target target) {
