@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { AppShell } from './components/layout/AppShell';
 import { CodeExtractorScreen } from './components/screens/CodeExtractorScreen';
 import { ConvertScreen } from './components/screens/ConvertScreen';
 import { DashboardScreen } from './components/screens/DashboardScreen';
-import { DesignSystemScreen } from './components/screens/DesignSystemScreen';
 import { DownloadScreen } from './components/screens/DownloadScreen';
 import { LandingPage } from './components/screens/LandingPage';
 import { QueueScreen } from './components/screens/QueueScreen';
@@ -12,7 +11,12 @@ import { SettingsScreen } from './components/screens/SettingsScreen';
 import { TranscriptsScreen } from './components/screens/TranscriptsScreen';
 import { SAMPLE_PLAYLIST_URL } from './data/mockData';
 import { createJob, deleteJob, getJob, jobAction, JobAction, listJobs, watchJob } from './lib/api';
+import { LiveStatus } from './components/ui/Primitives';
 import { applyJobEvent, isTerminal, mapJob, upsertJob } from './lib/jobs';
+import { addNotice, Notice, noticeFor, showBrowserNotification } from './lib/notices';
+import { focusMain } from './lib/focus';
+import { hashForRoute, routeFromHash, titleForRoute } from './lib/routes';
+import { BatchSettings, useWaitingList } from './lib/useWaitingList';
 import {
   CreateJobPayload,
   NavRoute,
@@ -20,6 +24,13 @@ import {
   ThemeMode,
   ToastMessage,
 } from './types/nextube';
+
+/** The design reference page. Only development builds contain it. */
+const DesignSystemScreen = import.meta.env.DEV
+  ? lazy(() => import('./components/screens/DesignSystemScreen').then((m) => ({ default: m.DesignSystemScreen })))
+  : null;
+
+const currentRoute = () => routeFromHash(window.location.hash, import.meta.env.DEV);
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -35,7 +46,8 @@ export default function App() {
     }
     return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   });
-  const [route, setRoute] = useState<NavRoute>('landing');
+  const [route, setRoute] = useState<NavRoute>(currentRoute);
+  const [notices, setNotices] = useState<Notice[]>([]);
   const [globalUrl, setGlobalUrl] = useState('');
   const [jobs, setJobs] = useState<QueueJob[]>([]);
   // One live stream per unfinished job; each entry closes its stream.
@@ -44,7 +56,7 @@ export default function App() {
 
   useEffect(() => {
     const root = document.documentElement;
-    // data-theme drives NexTube tokens; the .dark class drives shadcn `dark:` variants.
+    // data-theme drives NexTube tokens; the .dark class drives Tailwind's `dark:` variants.
     root.setAttribute('data-theme', theme);
     root.classList.toggle('dark', theme === 'dark');
     try {
@@ -54,13 +66,42 @@ export default function App() {
     }
   }, [theme]);
 
+  /** Opens a screen and puts it in the address, so reload and the Back button work. */
+  const navigate = useCallback((next: NavRoute) => {
+    if (currentRoute() !== next) {
+      window.history.pushState(null, '', hashForRoute(next) || window.location.pathname + window.location.search);
+      window.scrollTo(0, 0);
+    }
+    setRoute(next);
+  }, []);
+
+  useEffect(() => {
+    const follow = () => setRoute(currentRoute());
+    window.addEventListener('popstate', follow);
+    window.addEventListener('hashchange', follow);
+    return () => {
+      window.removeEventListener('popstate', follow);
+      window.removeEventListener('hashchange', follow);
+    };
+  }, []);
+
+  // A new screen: name it in the tab and start reading at its top, not at the menu button that was pressed.
+  const shownRoute = useRef(route);
+  useEffect(() => {
+    document.title = titleForRoute(route);
+    if (shownRoute.current === route) return;
+    shownRoute.current = route;
+    focusMain();
+  }, [route]);
+
   const pushToast = useCallback(
     (title: string, description?: string, variant: ToastMessage['variant'] = 'success') => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       setToasts((prev) => [...prev, { id, title, description, variant }]);
+      if (variant === 'error') return; // stays until it is closed, so there is time to read it
       setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 3600);
+      }, 6000);
     },
     []
   );
@@ -75,10 +116,23 @@ export default function App() {
     try {
       const job = mapJob(await getJob(id));
       setJobs((prev) => upsertJob(prev, job));
+      return job;
     } catch {
       // the live stream or the next list load will catch up
+      return null;
     }
   }, []);
+
+  /** Puts a finished or failed job in the bell menu and, when the page is in the background, tells the browser. */
+  const announce = useCallback(
+    (job: QueueJob) => {
+      const notice = noticeFor(job);
+      if (!notice) return;
+      setNotices((prev) => addNotice(prev, notice));
+      if (document.hidden) showBrowserNotification(notice, () => navigate('queue'));
+    },
+    [navigate]
+  );
 
   /** Follows a job live until it finishes. Does nothing if it is already followed. */
   const watchJobLive = useCallback(
@@ -94,14 +148,14 @@ export default function App() {
           if (finished) {
             // The server ends the stream here; close it too, or the browser reconnects forever.
             stopWatching(id);
-            void refreshJob(id);
+            void refreshJob(id).then((job) => job && announce(job));
           }
         },
         () => stopWatching(id)
       );
       watchers.current.set(id, close);
     },
-    [refreshJob, stopWatching]
+    [announce, refreshJob, stopWatching]
   );
 
   const loadJobs = useCallback(
@@ -138,17 +192,22 @@ export default function App() {
   const handleDetectAndGo = (url: string, target: NavRoute = 'download') => {
     const resolved = url.trim() || SAMPLE_PLAYLIST_URL;
     setGlobalUrl(resolved);
-    setRoute(target);
+    navigate(target);
     pushToast('YouTube link detected', 'Reading the link…');
+  };
+
+  const addJob = async (payload: CreateJobPayload) => {
+    const job = mapJob(await createJob(payload));
+    setJobs((prev) => upsertJob(prev, job));
+    watchJobLive(job.id);
+    return job;
   };
 
   const handleAddToQueue = async (payload: CreateJobPayload) => {
     try {
-      const job = mapJob(await createJob(payload));
-      setJobs((prev) => upsertJob(prev, job));
-      watchJobLive(job.id);
+      const job = await addJob(payload);
       pushToast('Added to Queue', job.title);
-      setRoute('queue');
+      navigate('queue');
     } catch (error) {
       pushToast('Could not add to queue', errorMessage(error), 'error');
     }
@@ -171,6 +230,7 @@ export default function App() {
       await deleteJob(id);
       stopWatching(id);
       setJobs((prev) => prev.filter((j) => j.id !== id));
+      focusMain(); // the button that was pressed is gone
       pushToast('Deleted', 'The job and its files were removed.', 'info');
     } catch (error) {
       pushToast('Could not delete the job', errorMessage(error), 'error');
@@ -181,13 +241,32 @@ export default function App() {
     (j) => j.state === 'running' || j.state === 'queued' || j.state === 'paused'
   ).length;
 
+  const waiting = useWaitingList({
+    activeCount: activeQueueCount,
+    addJob: async (payload) => {
+      await addJob(payload);
+    },
+    onRefused: (url, reason) => {
+      const at = Date.now();
+      setNotices((prev) => addNotice(prev, { id: `${url}-${at}`, title: url, detail: reason, failed: true, at, read: false }));
+      pushToast('Could not add a link', reason, 'error');
+    },
+  });
+
+  const handleAddBatch = (urls: string[], settings: BatchSettings) => {
+    waiting.add(urls, settings);
+    navigate('queue');
+  };
+
+  const markNoticesRead = useCallback(() => setNotices((prev) => prev.map((n) => ({ ...n, read: true }))), []);
+
   const renderScreen = () => {
     switch (route) {
       case 'dashboard':
         return (
           <DashboardScreen
             jobs={jobs}
-            onNavigate={setRoute}
+            onNavigate={navigate}
           />
         );
       case 'download':
@@ -196,6 +275,7 @@ export default function App() {
             url={globalUrl}
             onUrlChange={setGlobalUrl}
             onAddToQueue={handleAddToQueue}
+            onAddBatch={handleAddBatch}
           />
         );
       case 'transcripts':
@@ -216,7 +296,11 @@ export default function App() {
         );
       case 'convert':
         return (
-          <ConvertScreen jobs={jobs} onAddToQueue={handleAddToQueue} />
+          <ConvertScreen
+            jobs={jobs}
+            onAddToQueue={handleAddToQueue}
+            onUploaded={(job) => setJobs((prev) => upsertJob(prev, job))}
+          />
         );
       case 'queue':
         return (
@@ -224,7 +308,8 @@ export default function App() {
             jobs={jobs}
             onJobAction={handleJobAction}
             onDeleteJob={handleDeleteJob}
-            onNavigate={setRoute}
+            onNavigate={navigate}
+            waiting={waiting}
           />
         );
       case 'settings':
@@ -232,17 +317,19 @@ export default function App() {
           <SettingsScreen
             theme={theme}
             onToggleTheme={handleToggleTheme}
-            onToast={(t, d) => pushToast(t, d)}
+            onToast={pushToast}
           />
         );
       case 'design-system':
-        return (
-          <DesignSystemScreen
-            theme={theme}
-            onToggleTheme={handleToggleTheme}
-            onToast={(t, d) => pushToast(t, d)}
-          />
-        );
+        return DesignSystemScreen ? (
+          <Suspense fallback={null}>
+            <DesignSystemScreen
+              theme={theme}
+              onToggleTheme={handleToggleTheme}
+              onToast={(t, d) => pushToast(t, d)}
+            />
+          </Suspense>
+        ) : null;
       default:
         return null;
     }
@@ -257,12 +344,15 @@ export default function App() {
           url={globalUrl}
           onUrlChange={setGlobalUrl}
           onDetectAndGo={(u) => handleDetectAndGo(u, 'download')}
-          onNavigate={setRoute}
+          onNavigate={navigate}
         />
       ) : (
         <AppShell
           activeRoute={route}
-          onNavigate={setRoute}
+          onNavigate={navigate}
+          notices={notices}
+          onNoticesRead={markNoticesRead}
+          onClearNotices={() => setNotices([])}
           theme={theme}
           onToggleTheme={handleToggleTheme}
           globalUrl={globalUrl}
@@ -274,8 +364,10 @@ export default function App() {
         </AppShell>
       )}
 
+      <LiveStatus>{notices[0] ? `${notices[0].title}: ${notices[0].detail}` : ''}</LiveStatus>
+
       {/* Toast Stack */}
-      <div className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] md:bottom-5 right-4 z-50 flex flex-col gap-2 w-80 max-w-[calc(100vw-2rem)] pointer-events-none">
+      <div aria-live="polite" className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] md:bottom-5 right-4 z-50 flex flex-col gap-2 w-80 max-w-[calc(100vw-2rem)] pointer-events-none">
         {toasts.map((toast) => (
           <div
             key={toast.id}
@@ -292,7 +384,7 @@ export default function App() {
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[var(--text)]">{toast.title}</div>
                 {toast.description && (
-                  <div className="text-[11px] text-[var(--muted)] truncate mt-0.5">
+                  <div className="text-[11px] text-[var(--muted)] break-words mt-0.5">
                     {toast.description}
                   </div>
                 )}
@@ -301,7 +393,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setToasts((prev) => prev.filter((t) => t.id !== toast.id))}
-              className="text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
+              aria-label="Dismiss"
+              className="p-1.5 -m-1.5 rounded text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>

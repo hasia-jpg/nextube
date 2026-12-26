@@ -11,11 +11,16 @@ export interface CodeFormState {
   searchComments: boolean;
   /** Also save the linked public GitHub repositories as ZIP files. Off unless the person ticks it. */
   downloadRepos?: boolean;
+  /** Look for code in the video picture when the text has none. Off unless the person ticks it. */
+  readScreen?: boolean;
   /** Text from the input boxes; anything that is not a whole number is left to the server's default. */
   minLines: string;
   delayMs: string;
   retries: string;
 }
+
+/** The server reads the picture of at most this many videos in one job. */
+export const MAX_SCREEN_VIDEOS = 10;
 
 export const CODE_LANGUAGES = [
   { value: 'auto', label: 'Auto-detect' },
@@ -47,6 +52,7 @@ export function buildCodePayload(form: CodeFormState): CreateJobPayload {
       wrapInClass: form.wrapInClass,
       searchComments: form.searchComments,
       ...(form.downloadRepos ? { downloadRepos: true } : {}),
+      ...(form.readScreen ? { readScreen: true } : {}),
       ...(minCodeLines !== undefined ? { minCodeLines } : {}),
       ...(delayMillis !== undefined ? { delayMillis } : {}),
       ...(retries !== undefined ? { retries } : {}),

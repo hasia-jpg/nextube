@@ -28,7 +28,7 @@ export const VideoPicker: React.FC<VideoPickerProps> = ({
       <div className="p-4 border-b border-[var(--border)] flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <ListVideo className="w-4 h-4 text-[var(--accent)]" />
-          <span className="text-sm font-semibold">Videos</span>
+          <h2 className="text-sm font-semibold">Videos</h2>
           <span className="text-xs font-mono text-[var(--muted)]">
             ({selectedCount} of {items.length} ticked)
           </span>
@@ -57,8 +57,10 @@ export const VideoPicker: React.FC<VideoPickerProps> = ({
               <li key={video.id}>
                 <button
                   type="button"
+                  role="checkbox"
+                  aria-checked={checked}
                   onClick={() => toggle(video.id)}
-                  className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-[var(--elevated)]/50 cursor-pointer"
+                  className="tn-focus-inset w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-[var(--elevated)]/50 cursor-pointer"
                 >
                   {checked ? (
                     <CheckSquare className="w-4 h-4 text-[var(--accent)] shrink-0" />

@@ -33,7 +33,7 @@ export type JobState = 'queued' | 'running' | 'paused' | 'completed' | 'failed' 
 export interface QueueJob {
   id: string;
   title: string;
-  sourceType: 'Video' | 'Playlist' | 'Channel' | 'Transcript' | 'Convert';
+  sourceType: 'Video' | 'Playlist' | 'Channel' | 'Transcript' | 'Convert' | 'Upload';
   sourceUrl: string;
   formatLabel: string;
   progress: number;
@@ -71,6 +71,7 @@ export interface DownloadOptionsPayload {
   includeAutoSubs?: boolean;
   embedChapters?: boolean;
   embedTags?: boolean;
+  embedCover?: boolean;
   speedLimit?: string;
   retryPasses?: number;
   skipDownloaded?: boolean;
@@ -100,6 +101,7 @@ export interface CodeSettingsPayload {
   wrapInClass?: boolean;
   searchComments?: boolean;
   downloadRepos?: boolean;
+  readScreen?: boolean;
   minCodeLines?: number;
   delayMillis?: number;
   retries?: number;

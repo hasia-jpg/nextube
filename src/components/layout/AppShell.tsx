@@ -1,7 +1,5 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
-  Bell,
-  Clock,
   Code2,
   Download,
   FileText,
@@ -18,8 +16,12 @@ import {
 } from 'lucide-react';
 import { detectYoutubeUrlType } from '../../data/mockData';
 import { NavRoute, ThemeMode } from '../../types/nextube';
+import { Notice } from '../../lib/notices';
+import { countLabel } from '../../lib/format';
 import { Logo } from '../ui/Logo';
 import { StatusBadge } from '../ui/Primitives';
+import { NotificationsMenu } from './NotificationsMenu';
+import { SkipLink } from './SkipLink';
 
 interface AppShellProps {
   activeRoute: NavRoute;
@@ -30,6 +32,9 @@ interface AppShellProps {
   onGlobalUrlChange: (url: string) => void;
   onSubmitGlobalUrl: (url: string, target?: NavRoute) => void;
   queueBadgeCount: number;
+  notices: Notice[];
+  onNoticesRead: () => void;
+  onClearNotices: () => void;
   children: React.ReactNode;
 }
 
@@ -40,6 +45,14 @@ interface NavItem {
   badge?: number;
 }
 
+/** The number on a badge means nothing on its own, so screen readers hear "Queue, 3 unfinished jobs". */
+const BadgeText: React.FC<{ count: number }> = ({ count }) => (
+  <>
+    <span aria-hidden="true">{count}</span>
+    <span className="sr-only">, {countLabel(count, 'unfinished job', 'unfinished jobs')}</span>
+  </>
+);
+
 export const AppShell: React.FC<AppShellProps> = ({
   activeRoute,
   onNavigate,
@@ -49,10 +62,11 @@ export const AppShell: React.FC<AppShellProps> = ({
   onGlobalUrlChange,
   onSubmitGlobalUrl,
   queueBadgeCount,
+  notices,
+  onNoticesRead,
+  onClearNotices,
   children,
 }) => {
-  const [notifOpen, setNotifOpen] = useState(false);
-
   const navItems: NavItem[] = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'download', label: 'Download', icon: Download },
@@ -74,6 +88,7 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   return (
     <div className="min-h-screen flex bg-[var(--bg)] text-[var(--text)]">
+      <SkipLink />
       {/* Desktop & Tablet Sidebar */}
       <aside className="hidden md:flex flex-col shrink-0 w-[72px] lg:w-64 border-r border-[var(--border)] bg-[var(--surface)] sticky top-0 h-screen z-30 overflow-hidden">
         <div
@@ -96,8 +111,8 @@ export const AppShell: React.FC<AppShellProps> = ({
           </button>
         </div>
 
-        <nav className="relative flex-1 py-4 px-2.5 space-y-1 overflow-y-auto">
-          <div className="hidden lg:block px-3 pb-2 text-[10px] font-mono font-semibold uppercase tracking-[0.18em] text-[var(--muted)]/70">
+        <nav aria-label="Main" className="relative flex-1 py-4 px-2.5 space-y-1 overflow-y-auto">
+          <div className="hidden lg:block px-3 pb-2 text-[10px] font-mono font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">
             Workspace
           </div>
           {navItems.map((item) => {
@@ -109,6 +124,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 type="button"
                 onClick={() => onNavigate(item.id)}
                 title={item.label}
+                aria-current={active ? 'page' : undefined}
                 className={`group relative w-full min-h-10 flex items-center justify-center lg:justify-between px-2.5 lg:px-3 py-2 rounded-xl text-sm font-semibold transition-all duration-200 cursor-pointer tn-focus ${
                   active
                     ? 'bg-[var(--accent)]/12 text-[var(--accent)] border border-[var(--accent)]/35 shadow-[0_8px_24px_-14px_rgba(var(--accent-rgb),0.8),inset_0_1px_0_rgba(255,255,255,0.05)]'
@@ -128,11 +144,11 @@ export const AppShell: React.FC<AppShellProps> = ({
                   >
                     <Icon className="w-4 h-4 shrink-0" />
                   </span>
-                  <span className="hidden lg:inline truncate">{item.label}</span>
+                  <span className="sr-only lg:not-sr-only">{item.label}</span>
                 </span>
                 {typeof item.badge === 'number' && item.badge > 0 && (
                   <span className="hidden lg:inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full text-[10px] font-mono font-bold bg-[var(--accent-fill)] text-[var(--on-accent)] shadow-[0_4px_12px_-5px_rgba(var(--accent-rgb),0.8)]">
-                    {item.badge}
+                    <BadgeText count={item.badge} />
                   </span>
                 )}
               </button>
@@ -142,22 +158,24 @@ export const AppShell: React.FC<AppShellProps> = ({
 
         {/* Sidebar Footer: Design System & Landing */}
         <div className="relative p-2.5 border-t border-[var(--border)]/80 space-y-1 bg-[var(--bg)]/25">
-          <div className="hidden lg:block px-3 pb-1.5 text-[10px] font-mono font-semibold uppercase tracking-[0.18em] text-[var(--muted)]/70">
+          <div className="hidden lg:block px-3 pb-1.5 text-[10px] font-mono font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">
             More
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('design-system')}
-            title="Design System"
-            className={`w-full flex items-center justify-center lg:justify-start gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-              activeRoute === 'design-system'
-                ? 'bg-[var(--secondary)]/15 text-[var(--secondary)] border border-[var(--secondary)]/35 shadow-[0_8px_20px_-16px_var(--secondary)]'
-                : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--elevated)]'
-            }`}
-          >
-            <Palette className="w-4 h-4 shrink-0" />
-            <span className="hidden lg:inline">Design System</span>
-          </button>
+          {import.meta.env.DEV && (
+            <button
+              type="button"
+              onClick={() => onNavigate('design-system')}
+              title="Design System"
+              className={`w-full flex items-center justify-center lg:justify-start gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                activeRoute === 'design-system'
+                  ? 'bg-[var(--secondary)]/15 text-[var(--secondary)] border border-[var(--secondary)]/35 shadow-[0_8px_20px_-16px_var(--secondary)]'
+                  : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--elevated)]'
+              }`}
+            >
+              <Palette className="w-4 h-4 shrink-0" />
+              <span className="hidden lg:inline">Design System</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onNavigate('landing')}
@@ -178,7 +196,8 @@ export const AppShell: React.FC<AppShellProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('landing')}
-              className="cursor-pointer"
+              aria-label="Landing page"
+              className="cursor-pointer rounded-xl"
             >
               <Logo compact />
             </button>
@@ -196,6 +215,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               <Link2 className="w-4 h-4 text-[var(--muted)] group-focus-within:text-[var(--accent)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none transition-colors" />
               <input
                 type="text"
+                aria-label="YouTube link"
                 value={globalUrl}
                 onChange={(e) => onGlobalUrlChange(e.target.value)}
                 placeholder="Paste a YouTube link (video, playlist, or @channel)..."
@@ -226,64 +246,44 @@ export const AppShell: React.FC<AppShellProps> = ({
             </button>
           </form>
 
-          {/* Right Controls: Theme Toggle, Notifications, Avatar */}
+          {/* Right Controls: Theme Toggle, Notifications */}
           <div className="order-2 md:order-none flex items-center gap-1.5 sm:gap-2 shrink-0 relative">
             <button
               type="button"
               onClick={onToggleTheme}
-              aria-label="Toggle theme"
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
               title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
               className="p-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--border-strong)] hover:bg-[var(--elevated)] transition-colors cursor-pointer tn-focus"
             >
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setNotifOpen((v) => !v)}
-                aria-label="Notifications"
-                className="p-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--border-strong)] hover:bg-[var(--elevated)] transition-colors cursor-pointer tn-focus relative"
-              >
-                <Bell className="w-4 h-4" />
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--accent-fill)] ring-2 ring-[var(--bg)] shadow-[0_0_8px_rgba(var(--accent-rgb),0.8)]" />
-              </button>
+            {/* The bottom bar has no room for Settings, and a zoomed-in desktop page shows that bar too. */}
+            <button
+              type="button"
+              onClick={() => onNavigate('settings')}
+              aria-label="Settings"
+              aria-current={activeRoute === 'settings' ? 'page' : undefined}
+              className="md:hidden p-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--border-strong)] hover:bg-[var(--elevated)] transition-colors cursor-pointer"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
 
-              {notifOpen && (
-                <div className="absolute right-0 mt-2 w-[calc(100vw-1.5rem)] max-w-80 tn-card p-3 shadow-2xl z-50 space-y-2">
-                  <div className="flex items-center justify-between pb-2 border-b border-[var(--border)]">
-                    <span className="text-xs font-semibold">Notifications</span>
-                    <span className="text-[11px] font-mono text-[var(--accent)]">2 unread</span>
-                  </div>
-                  <div className="p-2 rounded-lg bg-[var(--bg)] border border-[var(--border)] text-xs space-y-1">
-                    <div className="font-medium text-[var(--text)]">
-                      NeetCode 150 transcripts cached
-                    </div>
-                    <div className="text-[var(--muted)] flex items-center gap-1">
-                      <Clock className="w-3 h-3" /> 18m ago · 18 Markdown files ready
-                    </div>
-                  </div>
-                  <div className="p-2 rounded-lg bg-[var(--bg)] border border-[var(--border)] text-xs space-y-1">
-                    <div className="font-medium text-[var(--error)]">
-                      HTTP 403 on Private Member Stream
-                    </div>
-                    <div className="text-[var(--muted)]">
-                      Retry later or upload cookies.txt in Settings.
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
+            <NotificationsMenu
+              notices={notices}
+              onRead={onNoticesRead}
+              onClear={onClearNotices}
+              onOpenQueue={() => onNavigate('queue')}
+            />
           </div>
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 p-3 sm:p-6 max-w-[1440px] w-full mx-auto">{children}</main>
+        <main id="main" tabIndex={-1} className="flex-1 p-3 sm:p-6 max-w-[1440px] w-full mx-auto">{children}</main>
       </div>
 
       {/* Mobile Bottom Tab Bar */}
-      <nav className="mobile-safe-bottom md:hidden fixed bottom-2 left-2 right-2 z-30 min-h-16 bg-[var(--surface)]/92 backdrop-blur-xl border border-[var(--border-strong)] rounded-2xl flex items-center justify-around px-1.5 shadow-[0_18px_50px_-14px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.05)]">
+      <nav aria-label="Main" className="mobile-safe-bottom md:hidden fixed bottom-2 left-2 right-2 z-30 min-h-16 bg-[var(--surface)]/92 backdrop-blur-xl border border-[var(--border-strong)] rounded-2xl flex items-center justify-around px-1.5 shadow-[0_18px_50px_-14px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.05)]">
         {mobileNavItems.map((item) => {
           const Icon = item.icon;
           const active = activeRoute === item.id;
@@ -292,6 +292,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               key={item.id}
               type="button"
               onClick={() => onNavigate(item.id)}
+              aria-current={active ? 'page' : undefined}
               className={`group relative min-w-0 flex-1 flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 rounded-xl text-[10px] font-semibold cursor-pointer transition-colors ${
                 active
                   ? 'text-[var(--accent)]'
@@ -311,7 +312,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               <span>{item.label}</span>
               {typeof item.badge === 'number' && item.badge > 0 && (
                 <span className="absolute top-0.5 right-1 min-w-4 h-4 px-1 rounded-full text-[9px] font-mono font-bold bg-[var(--accent-fill)] text-[var(--on-accent)] flex items-center justify-center">
-                  {item.badge}
+                  <BadgeText count={item.badge} />
                 </span>
               )}
             </button>

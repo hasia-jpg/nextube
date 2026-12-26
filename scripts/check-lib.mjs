@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mapJob, applyJobEvent, upsertJob, isTerminal, formatCreatedAt, MAX_LOG_LINES } from '../node_modules/.cache/nextube-checks/lib/jobs.js';
-import { formatBytes, timeLeft } from '../node_modules/.cache/nextube-checks/lib/format.js';
+import { formatBytes, timeLeft, clock } from '../node_modules/.cache/nextube-checks/lib/format.js';
 import { buildDownloadOptions, speedLimitFromLabel } from '../node_modules/.cache/nextube-checks/lib/downloadOptions.js';
 import { buildTranscriptPayload, isLanguageCode } from '../node_modules/.cache/nextube-checks/lib/transcriptOptions.js';
 import { buildCodePayload } from '../node_modules/.cache/nextube-checks/lib/codeOptions.js';
@@ -9,6 +9,9 @@ import { inspect, jobAction, getCookiesStatus, uploadCookies, deleteCookies, MAX
 import { getAccessCode, setAccessCode, clearAccessCode, ACCESS_HEADER, ACCESS_REQUIRED_EVENT } from '../node_modules/.cache/nextube-checks/lib/access.js';
 import { getDefaultQuality, setDefaultQuality, getPreferredLanguages, setPreferredLanguages, isVideoQuality, DEFAULT_QUALITY, getDefaultAudio, setDefaultAudio, isAudioChoice, getDefaultSubtitleLanguages, setDefaultSubtitleLanguages, getDefaultTranscriptFormats, setDefaultTranscriptFormats } from '../node_modules/.cache/nextube-checks/lib/preferences.js';
 import { isPreviewable, decodePreview, fetchPreview, findMatches, splitByMatches, MAX_MATCHES, PREVIEW_LIMIT_BYTES, PREVIEW_MAX_FILE_BYTES } from '../node_modules/.cache/nextube-checks/lib/preview.js';
+import { routeFromHash, hashForRoute } from '../node_modules/.cache/nextube-checks/lib/routes.js';
+import { parseLinks, MAX_BATCH_LINKS } from '../node_modules/.cache/nextube-checks/lib/links.js';
+import { noticeFor, addNotice, MAX_NOTICES, browserNotifications, setBrowserNotifications, showBrowserNotification } from '../node_modules/.cache/nextube-checks/lib/notices.js';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
 const dto = (o = {}) => ({ id: 'a1', title: 'T', sourceType: 'Playlist', sourceUrl: 'u', formatLabel: 'f', progress: 37.56789,
@@ -64,12 +67,12 @@ const base = { kind: 'playlist', quality: '720p', audioOnly: 'Off', subLangs: ['
   speedLimit: 'Unlimited', retryPasses: '3', rangeStart: '1', rangeEnd: '', sinceDate: '', selectedIds: ['a', 'b'] };
 let o = buildDownloadOptions(base);
 assert.deepEqual(o, { quality: '720p', audioOnly: false, audioFormat: 'mp3', subtitleLangs: ['en', 'es'], includeAutoSubs: false,
-  embedChapters: true, embedTags: false, retryPasses: 3, skipDownloaded: true, includeShorts: false, includeLive: false, selectedIds: ['a', 'b'] });
+  embedChapters: true, embedTags: false, embedCover: false, retryPasses: 3, skipDownloaded: true, includeShorts: false, includeLive: false, selectedIds: ['a', 'b'] });
 assert.equal(buildDownloadOptions({ ...base, quality: 'Best' }).quality, 'best');
 o = buildDownloadOptions({ ...base, audioOnly: 'M4A' });
 assert.deepEqual([o.audioOnly, o.audioFormat, o.subtitleLangs], [true, 'm4a', []]);
 assert.equal(buildDownloadOptions({ ...base, subMode: 'auto' }).includeAutoSubs, true);
-assert.equal(buildDownloadOptions({ ...base, embedCover: true }).embedTags, true);          // cover implies tags
+{ const o = buildDownloadOptions({ ...base, embedCover: true }); assert.equal(o.embedCover, true); assert.equal(o.embedTags, false); } // separate switches
 assert.equal(buildDownloadOptions({ ...base, speedLimit: '10 MB/s' }).speedLimit, '10M');
 assert.equal('speedLimit' in buildDownloadOptions(base), false);
 assert.equal(speedLimitFromLabel('2 MB/s'), '2M'); assert.equal(speedLimitFromLabel('500 KB/s'), '500K'); assert.equal(speedLimitFromLabel('Unlimited'), undefined);
@@ -88,7 +91,7 @@ o = buildDownloadOptions({ ...base, kind: 'video', rangeStart: '3', rangeEnd: '1
 assert.equal('rangeStart' in o, false); assert.equal('selectedIds' in o, false);
 
 // api: errors
-const respond = (status, body, json = true) => async () => ({ ok: status < 400, status, json: async () => { if (!json) throw new Error('no json'); return body; } });
+const respond = (status, body, json = true) => async () => ({ ok: status < 400, status, text: async () => (json ? JSON.stringify(body) : '<html>'), json: async () => body });
 globalThis.fetch = respond(400, { code: 'invalid_options', message: 'quality must be one of [best]' });
 await assert.rejects(inspect('x'), (e) => e instanceof ApiError && e.code === 'invalid_options' && e.message.startsWith('quality') && e.status === 400);
 globalThis.fetch = respond(500, null, false);
@@ -154,7 +157,7 @@ assert.match(call.init.headers['X-Nextube-Session'], VALID);
 globalThis.fetch = async (path, init) => { call = { path, init }; return { ok: true, status: 204, json: async () => { throw new Error('no body'); } }; };
 assert.equal(await deleteJob('abc'), undefined);                       // a 204 has no body and must not throw
 assert.equal(call.path, '/api/jobs/abc'); assert.equal(call.init.method, 'DELETE');
-globalThis.fetch = async () => ({ ok: false, status: 409, json: async () => ({ code: 'invalid_state', message: 'Cannot delete a running job. Cancel it first.' }) });
+globalThis.fetch = async () => ({ ok: false, status: 409, text: async () => JSON.stringify({ code: 'invalid_state', message: 'Cannot delete a running job. Cancel it first.' }) });
 await assert.rejects(deleteJob('abc'), (e) => e.code === 'invalid_state' && e.status === 409 && /Cancel it first/.test(e.message));
 assert.equal(serverUrl('/api/files/tok.sig'), '/api/files/tok.sig');   // no VITE_API_URL here: same site
 
@@ -453,6 +456,65 @@ assert.equal(timeLeft('nope', NOW), '');
   assert.equal('downloadRepos' in buildCodePayload(form).code, false, 'off by default: nothing extra is sent');
   assert.equal('downloadRepos' in buildCodePayload({ ...form, downloadRepos: false }).code, false);
   assert.equal(buildCodePayload({ ...form, downloadRepos: true }).code.downloadRepos, true);
+  assert.equal('readScreen' in buildCodePayload({ ...form, readScreen: false }).code, false);
+  assert.equal(buildCodePayload({ ...form, readScreen: true }).code.readScreen, true);
 }
+
+// ---- screens in the address ----
+for (const route of ['dashboard', 'download', 'transcripts', 'code-extractor', 'convert', 'queue', 'settings', 'landing']) {
+  assert.equal(routeFromHash(hashForRoute(route), false), route);
+}
+for (const hash of ['', '#', '#/', '#features', '#/nope', '#queue', '#/landing']) assert.equal(routeFromHash(hash, false), 'landing', hash);
+assert.equal(routeFromHash('#/design-system', false), 'landing', 'not in a production build');
+assert.equal(routeFromHash('#/design-system', true), 'design-system');
+
+// ---- several links at once ----
+{
+  const a = 'https://www.youtube.com/watch?v=AAAAAAAAAAA';
+  const r = parseLinks(`${a}\r\n\n  youtu.be/BBBBBBBBBBB, https://m.youtube.com/@someone\n${a}\nMy lecture notes\nhttps://vimeo.com/1\nLesson 1: <${a}&t=5>.`);
+  assert.deepEqual(r.links, [a, 'https://youtu.be/BBBBBBBBBBB', 'https://m.youtube.com/@someone', `${a}&t=5`]);
+  assert.deepEqual(r.rejected, ['My lecture notes', 'https://vimeo.com/1']);
+  assert.equal(r.extra, 0);
+  assert.deepEqual(parseLinks('https://youtube.com.evil.example/watch?v=1 javascript:alert(1) https://youtube.com').links, []);
+  const many = parseLinks(Array.from({ length: MAX_BATCH_LINKS + 3 }, (_, i) => `https://youtu.be/${i}`).join('\n'));
+  assert.equal(many.links.length, MAX_BATCH_LINKS); assert.equal(many.extra, 3);
+  assert.deepEqual(parseLinks('  \n '), { links: [], rejected: [], extra: 0 });
+}
+
+// ---- notifications ----
+{
+  assert.equal(noticeFor(mapJob(dto({ state: 'running' }))), null);
+  assert.equal(noticeFor(mapJob(dto({ state: 'cancelled' }))), null, 'the person did that themselves');
+  const done = noticeFor(mapJob(dto({ state: 'completed' })), NOW);
+  assert.equal(done.failed, false); assert.equal(done.read, false);
+  const failed = noticeFor(mapJob(dto({ state: 'failed', failureReason: 'This video is private.' })), NOW);
+  assert.equal(failed.failed, true); assert.equal(failed.detail, 'This video is private.');
+  let list = [];
+  for (let i = 0; i < MAX_NOTICES + 5; i++) list = addNotice(list, { ...done, id: String(i) });
+  assert.equal(list.length, MAX_NOTICES); assert.equal(list[0].id, String(MAX_NOTICES + 4), 'newest first');
+
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) };
+  assert.equal(browserNotifications(), 'unsupported');
+  assert.equal(await setBrowserNotifications(true), 'unsupported');
+  const shown = [];
+  class Fake { static permission = 'default'; static answer = 'granted';
+    static async requestPermission() { Fake.permission = Fake.answer; return Fake.answer; }
+    constructor(title, options) { shown.push([title, options.body]); } }
+  globalThis.Notification = Fake;
+  assert.equal(browserNotifications(), 'off');
+  showBrowserNotification(done, () => {}); assert.equal(shown.length, 0, 'silent until switched on');
+  assert.equal(await setBrowserNotifications(true), 'on');
+  showBrowserNotification(done, () => {}); assert.deepEqual(shown, [['Job finished', 'T\nFinished. The files are ready.']]);
+  assert.equal(await setBrowserNotifications(false), 'off');
+  Fake.permission = 'default'; Fake.answer = 'denied';
+  assert.equal(await setBrowserNotifications(true), 'blocked');
+  Fake.permission = 'granted'; store.set('nextube.pref.notify', '1');
+  globalThis.Notification = class { static permission = 'granted'; constructor() { throw new TypeError('Illegal constructor'); } };
+  showBrowserNotification(done, () => {}); // Chrome on Android: must not throw
+  delete globalThis.Notification;
+}
+
+assert.equal(clock(0), '0:00'); assert.equal(clock(75.9), '1:15'); assert.equal(clock(3725), '1:02:05'); assert.equal(clock(-3), '0:00');
 
 console.log('ALL CHECKS PASSED');

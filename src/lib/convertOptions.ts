@@ -6,6 +6,9 @@ const MEDIA_EXTENSIONS = new Set([
   'm4a', 'mp3', 'opus', 'ogg', 'oga', 'wav', 'flac', 'aac', 'wma',
 ]);
 
+/** The same endings for the file picker. */
+export const MEDIA_ACCEPT = [...MEDIA_EXTENSIONS].map((e) => `.${e}`).join(',');
+
 export function isMediaFile(name: string): boolean {
   const dot = name.lastIndexOf('.');
   return dot > 0 && MEDIA_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());

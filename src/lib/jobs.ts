@@ -47,7 +47,7 @@ export type JobStreamEvent =
 export const MAX_LOG_LINES = 500;
 
 const STATES: readonly JobState[] = ['queued', 'running', 'paused', 'completed', 'failed', 'cancelled'];
-const SOURCE_TYPES = ['Video', 'Playlist', 'Channel', 'Transcript', 'Convert'] as const;
+const SOURCE_TYPES = ['Video', 'Playlist', 'Channel', 'Transcript', 'Convert', 'Upload'] as const;
 
 export function isJobState(value: string): value is JobState {
   return (STATES as readonly string[]).includes(value);

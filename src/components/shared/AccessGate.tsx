@@ -88,7 +88,10 @@ export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }
 
   if (phase === 'checking') {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[var(--bg)] text-[var(--muted)] text-sm">
+      <div
+        role="status"
+        className="min-h-screen flex items-center justify-center bg-[var(--bg)] text-[var(--muted)] text-sm"
+      >
         Loading…
       </div>
     );
@@ -99,7 +102,7 @@ export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[var(--bg)] text-[var(--text)] px-4">
+    <main className="min-h-screen flex items-center justify-center bg-[var(--bg)] text-[var(--text)] px-4">
       <form
         onSubmit={submit}
         className="w-full max-w-sm rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 space-y-4"
@@ -131,6 +134,6 @@ export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }
           {busy ? 'Checking…' : 'Unlock'}
         </Button>
       </form>
-    </div>
+    </main>
   );
 };

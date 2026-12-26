@@ -9,14 +9,17 @@ import {
   RotateCcw,
   Terminal,
   Trash2,
+  X,
 } from 'lucide-react';
 import type { JobAction } from '../../lib/api';
 import { JobState, NavRoute, QueueJob } from '../../types/nextube';
+import type { WaitingLink } from '../../lib/useWaitingList';
 import { JobFilesPanel } from './JobFilesPanel';
 import {
   BadgeTone,
   Button,
   Chip,
+  ChoiceGroup,
   EmptyState,
   ProgressBar,
   StatusBadge,
@@ -29,6 +32,16 @@ interface QueueScreenProps {
   /** Deletes a finished job and the files it produced. */
   onDeleteJob: (id: string) => void;
   onNavigate: (route: NavRoute) => void;
+  /** Links from a batch that are not jobs yet. */
+  waiting: { links: WaitingLink[]; note: string; remove: (id: string) => void; clear: () => void };
+}
+
+/** What the first button of a job does. A completed job has none. */
+function mainAction(state: JobState): { action: JobAction; label: string; icon: typeof Pause } | null {
+  if (state === 'running' || state === 'queued') return { action: 'pause', label: 'Pause', icon: Pause };
+  if (state === 'paused') return { action: 'resume', label: 'Resume', icon: Play };
+  if (state === 'completed') return null;
+  return { action: 'retry', label: 'Retry', icon: RotateCcw };
 }
 
 export const QueueScreen: React.FC<QueueScreenProps> = ({
@@ -36,6 +49,7 @@ export const QueueScreen: React.FC<QueueScreenProps> = ({
   onJobAction,
   onDeleteJob,
   onNavigate,
+  waiting,
 }) => {
   const [filter, setFilter] = useState<'all' | JobState>('all');
   const [expandedLogs, setExpandedLogs] = useState<Record<string, boolean>>({});
@@ -77,14 +91,48 @@ export const QueueScreen: React.FC<QueueScreenProps> = ({
             Monitor live download and conversion jobs, inspect logs, or retry failed ones.
           </p>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <ChoiceGroup label="Show jobs">
           {(['all', 'running', 'queued', 'paused', 'completed', 'failed', 'cancelled'] as const).map((st) => (
             <Chip key={st} selected={filter === st} onClick={() => setFilter(st)}>
               {st.charAt(0).toUpperCase() + st.slice(1)}
             </Chip>
           ))}
-        </div>
+        </ChoiceGroup>
       </div>
+
+      {waiting.links.length > 0 && (
+        <section aria-label="Links waiting to be added" className="tn-card p-4 sm:p-5 space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold">
+                {waiting.links.length} {waiting.links.length === 1 ? 'link' : 'links'} waiting
+              </h2>
+              <p className="text-xs text-[var(--muted)] mt-0.5">
+                They are added one by one as jobs finish. Keep this page open.
+              </p>
+            </div>
+            <Button variant="outline" size="sm" onClick={waiting.clear}>
+              Remove all
+            </Button>
+          </div>
+          {waiting.note && <p className="text-xs text-[var(--warning)]">{waiting.note}</p>}
+          <ul className="divide-y divide-[var(--border)]">
+            {waiting.links.map((link) => (
+              <li key={link.id} className="flex items-center justify-between gap-3 py-1.5 text-xs font-mono">
+                <span className="min-w-0 truncate">{link.url}</span>
+                <button
+                  type="button"
+                  onClick={() => waiting.remove(link.id)}
+                  aria-label={`Remove ${link.url}`}
+                  className="p-1.5 rounded text-[var(--muted)] hover:text-[var(--text)] cursor-pointer tn-focus"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {filtered.length === 0 ? (
         <EmptyState
@@ -101,20 +149,24 @@ export const QueueScreen: React.FC<QueueScreenProps> = ({
         <div className="space-y-4">
           {filtered.map((job) => {
             const logsOpen = !!expandedLogs[job.id];
+            const over = job.state === 'completed' || job.state === 'failed' || job.state === 'cancelled';
+            const main = mainAction(job.state);
+            const MainIcon = main?.icon;
+            const titleId = `job-title-${job.id}`; // the buttons repeat in every card, so each names its job too
             return (
-              <div key={job.id} className="tn-card p-4 sm:p-5 space-y-3.5">
+              <article key={job.id} aria-labelledby={titleId} className="tn-card p-4 sm:p-5 space-y-3.5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     {job.thumbnail && (
                       <img
                         src={job.thumbnail}
-                        alt={job.title}
+                        alt=""
                         className="w-16 h-10 rounded-lg object-cover border border-[var(--border)] shrink-0 hidden sm:block"
                       />
                     )}
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-sm sm:text-base font-semibold truncate">{job.title}</h3>
+                        <h2 id={titleId} className="text-sm sm:text-base font-semibold truncate">{job.title}</h2>
                         <StatusBadge tone={stateTone(job.state)} dot>
                           {job.state}
                         </StatusBadge>
@@ -127,41 +179,25 @@ export const QueueScreen: React.FC<QueueScreenProps> = ({
 
                   {/* Action Controls */}
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {(job.state === 'running' || job.state === 'queued') && (
+                    {/* One button that changes, so the keyboard stays on it after Pause or Resume. */}
+                    {main && MainIcon && (
                       <Button
                         variant="outline"
                         size="sm"
-                        icon={<Pause className="w-3.5 h-3.5" />}
-                        onClick={() => onJobAction(job.id, 'pause')}
+                        icon={<MainIcon className="w-3.5 h-3.5" />}
+                        aria-describedby={titleId}
+                        onClick={() => onJobAction(job.id, main.action)}
                       >
-                        Pause
+                        {main.label}
                       </Button>
                     )}
-                    {job.state === 'paused' && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        icon={<Play className="w-3.5 h-3.5" />}
-                        onClick={() => onJobAction(job.id, 'resume')}
-                      >
-                        Resume
-                      </Button>
-                    )}
-                    {(job.state === 'failed' || job.state === 'cancelled') && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        icon={<RotateCcw className="w-3.5 h-3.5" />}
-                        onClick={() => onJobAction(job.id, 'retry')}
-                      >
-                        Retry
-                      </Button>
-                    )}
-                    {(job.state === 'completed' || job.state === 'failed' || job.state === 'cancelled') && (
+                    {over && (
                       <Button
                         variant={job.state === 'completed' ? 'secondary' : 'outline'}
                         size="sm"
                         icon={<FolderDown className="w-3.5 h-3.5" />}
+                        aria-describedby={titleId}
+                        aria-expanded={!!expandedFiles[job.id]}
                         onClick={() => toggleFiles(job.id)}
                       >
                         {expandedFiles[job.id] ? 'Hide files' : job.state === 'completed' ? 'Files' : 'Saved files'}
@@ -171,20 +207,11 @@ export const QueueScreen: React.FC<QueueScreenProps> = ({
                       variant="ghost"
                       size="sm"
                       icon={<Trash2 className="w-3.5 h-3.5 text-[var(--error)]" />}
-                      title={
-                        job.state === 'completed' || job.state === 'failed' || job.state === 'cancelled'
-                          ? 'Deletes the job and its files'
-                          : 'Stops the download'
-                      }
-                      onClick={() =>
-                        job.state === 'completed' || job.state === 'failed' || job.state === 'cancelled'
-                          ? onDeleteJob(job.id)
-                          : onJobAction(job.id, 'cancel')
-                      }
+                      title={over ? 'Deletes the job and its files' : 'Stops the download'}
+                      aria-describedby={titleId}
+                      onClick={() => (over ? onDeleteJob(job.id) : onJobAction(job.id, 'cancel'))}
                     >
-                      {job.state === 'completed' || job.state === 'failed' || job.state === 'cancelled'
-                        ? 'Delete'
-                        : 'Cancel'}
+                      {over ? 'Delete' : 'Cancel'}
                     </Button>
                   </div>
                 </div>
@@ -193,6 +220,7 @@ export const QueueScreen: React.FC<QueueScreenProps> = ({
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-3">
                     <ProgressBar
+                      label={`Progress of ${job.title}`}
                       value={job.progress}
                       tone={
                         job.state === 'failed'
@@ -240,6 +268,8 @@ export const QueueScreen: React.FC<QueueScreenProps> = ({
                 <div className="pt-1">
                   <button
                     type="button"
+                    aria-describedby={titleId}
+                    aria-expanded={logsOpen}
                     onClick={() => toggleLogs(job.id)}
                     className="inline-flex items-center gap-1.5 text-xs font-mono text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
                   >
@@ -270,7 +300,7 @@ export const QueueScreen: React.FC<QueueScreenProps> = ({
                     </div>
                   )}
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>

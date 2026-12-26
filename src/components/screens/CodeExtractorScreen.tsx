@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronUp, Code2, Link2 } from 'lucide-react';
-import { buildCodePayload, CODE_LANGUAGES } from '../../lib/codeOptions';
+import { buildCodePayload, CODE_LANGUAGES, MAX_SCREEN_VIDEOS } from '../../lib/codeOptions';
+import { inspectStatusText } from '../../lib/format';
 import { useInspectResult } from '../../lib/useInspectResult';
+import { useSystemStatus } from '../../lib/useSystemStatus';
 import { CreateJobPayload } from '../../types/nextube';
 import { VideoPicker } from '../shared/VideoPicker';
-import { Banner, Button, Chip, SkeletonCard, StatusBadge, Toggle } from '../ui/Primitives';
+import { Banner, Button, Chip, ChoiceGroup, LiveStatus, SkeletonCard, StatusBadge, Toggle } from '../ui/Primitives';
 
 interface CodeExtractorScreenProps {
   url: string;
@@ -20,6 +22,8 @@ export const CodeExtractorScreen: React.FC<CodeExtractorScreenProps> = ({ url, o
   const [wrapInClass, setWrapInClass] = useState(true);
   const [searchComments, setSearchComments] = useState(true);
   const [downloadRepos, setDownloadRepos] = useState(false);
+  const [readScreen, setReadScreen] = useState(false);
+  const system = useSystemStatus();
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [minLines, setMinLines] = useState('2');
   const [delayMs, setDelayMs] = useState('350');
@@ -28,7 +32,8 @@ export const CodeExtractorScreen: React.FC<CodeExtractorScreenProps> = ({ url, o
   const result = state.status === 'ready' ? state.result : null;
   const items = result?.items ?? [];
   const selected = items.filter((v) => selectedIds.includes(v.id));
-  const canSubmit = result !== null && selected.length > 0 && !submitting;
+  const tooManyToRead = readScreen && selected.length > MAX_SCREEN_VIDEOS;
+  const canSubmit = result !== null && selected.length > 0 && !tooManyToRead && !submitting;
 
   const handleSubmit = async () => {
     if (!result || !canSubmit) return;
@@ -42,6 +47,7 @@ export const CodeExtractorScreen: React.FC<CodeExtractorScreenProps> = ({ url, o
           wrapInClass,
           searchComments,
           downloadRepos,
+          readScreen,
           minLines,
           delayMs,
           retries,
@@ -71,6 +77,7 @@ export const CodeExtractorScreen: React.FC<CodeExtractorScreenProps> = ({ url, o
           <Link2 className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
+            aria-label="YouTube link"
             value={url}
             onChange={(e) => onUrlChange(e.target.value)}
             placeholder="Paste a YouTube video, playlist, or channel URL..."
@@ -84,6 +91,7 @@ export const CodeExtractorScreen: React.FC<CodeExtractorScreenProps> = ({ url, o
             </span>
           )}
         </div>
+        <LiveStatus>{inspectStatusText(state)}</LiveStatus>
         {state.status === 'idle' && (
           <p className="text-xs text-[var(--muted)]">
             Paste a link to see its videos. Nothing is fetched until you add it to the queue.
@@ -121,13 +129,13 @@ export const CodeExtractorScreen: React.FC<CodeExtractorScreenProps> = ({ url, o
         <div className="lg:col-span-5 tn-card p-4 sm:p-5 space-y-5">
           <div className="space-y-2">
             <span className="text-xs font-medium text-[var(--muted)] block">Language</span>
-            <div className="flex flex-wrap gap-1.5">
+            <ChoiceGroup label="Language">
               {CODE_LANGUAGES.map((l) => (
                 <Chip key={l.value} selected={language === l.value} onClick={() => setLanguage(l.value)}>
                   {l.label}
                 </Chip>
               ))}
-            </div>
+            </ChoiceGroup>
             <p className="text-[11px] text-[var(--muted)]">
               Auto-detect looks at each block of code. Pick a language if the guess is wrong.
             </p>
@@ -149,11 +157,33 @@ export const CodeExtractorScreen: React.FC<CodeExtractorScreenProps> = ({ url, o
               checked={downloadRepos}
               onChange={setDownloadRepos}
             />
+            {system.phase === 'ready' && system.status.tesseractReady && (
+              <Toggle
+                label="Read the picture when the text has no code (Beta)"
+                description="Finds code shown on the screen. It is slow, and letters can be misread, so expect mistakes."
+                checked={readScreen}
+                onChange={setReadScreen}
+              />
+            )}
+            {system.phase === 'ready' && !system.status.tesseractReady && (
+              <p className="text-xs text-[var(--muted)]">
+                This server cannot read pictures, so code that is only shown on the screen is not found. It needs
+                Tesseract.
+              </p>
+            )}
+            {tooManyToRead && (
+              <Banner
+                tone="error"
+                title="Too many videos"
+                description={`The picture can be read for at most ${MAX_SCREEN_VIDEOS} videos at a time. Untick some, or turn this off.`}
+              />
+            )}
           </div>
 
           <div className="pt-1 border-t border-[var(--border)]">
             <button
               type="button"
+              aria-expanded={advancedOpen}
               onClick={() => setAdvancedOpen((v) => !v)}
               className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--text)] cursor-pointer mt-3"
             >
@@ -162,8 +192,8 @@ export const CodeExtractorScreen: React.FC<CodeExtractorScreenProps> = ({ url, o
             </button>
             {advancedOpen && (
               <div className="grid grid-cols-3 gap-3 mt-3">
-                <div>
-                  <label className="text-[11px] text-[var(--muted)] block mb-1">Min. code lines</label>
+                <label className="block">
+                  <span className="text-[11px] text-[var(--muted)] block mb-1">Min. code lines</span>
                   <input
                     type="number"
                     min={1}
@@ -172,9 +202,9 @@ export const CodeExtractorScreen: React.FC<CodeExtractorScreenProps> = ({ url, o
                     onChange={(e) => setMinLines(e.target.value)}
                     className="tn-input w-full px-2.5 py-1.5 text-xs font-mono"
                   />
-                </div>
-                <div>
-                  <label className="text-[11px] text-[var(--muted)] block mb-1">Delay (ms)</label>
+                </label>
+                <label className="block">
+                  <span className="text-[11px] text-[var(--muted)] block mb-1">Delay (ms)</span>
                   <input
                     type="number"
                     min={250}
@@ -182,9 +212,9 @@ export const CodeExtractorScreen: React.FC<CodeExtractorScreenProps> = ({ url, o
                     onChange={(e) => setDelayMs(e.target.value)}
                     className="tn-input w-full px-2.5 py-1.5 text-xs font-mono"
                   />
-                </div>
-                <div>
-                  <label className="text-[11px] text-[var(--muted)] block mb-1">Retries</label>
+                </label>
+                <label className="block">
+                  <span className="text-[11px] text-[var(--muted)] block mb-1">Retries</span>
                   <input
                     type="number"
                     min={0}
@@ -193,7 +223,7 @@ export const CodeExtractorScreen: React.FC<CodeExtractorScreenProps> = ({ url, o
                     onChange={(e) => setRetries(e.target.value)}
                     className="tn-input w-full px-2.5 py-1.5 text-xs font-mono"
                   />
-                </div>
+                </label>
                 <p className="col-span-3 text-[11px] text-[var(--muted)]">
                   A block needs at least this many lines of code to count. The server keeps the delay between
                   250 ms and 10 s and the retries between 0 and 5. If YouTube starts refusing requests the job
@@ -206,7 +236,8 @@ export const CodeExtractorScreen: React.FC<CodeExtractorScreenProps> = ({ url, o
           <p className="text-[11px] text-[var(--muted)] border-t border-[var(--border)] pt-3">
             The job appears in the Queue. Its files hold one folder per video (like{' '}
             <span className="font-mono">01_Title/Main.java</span>), a <span className="font-mono">description.txt</span>{' '}
-            when a video has no code, GitHub links, and <span className="font-mono">index.csv</span> with what
+            when a video has no code, <span className="font-mono">on_screen_code.txt</span> when it was read from the
+            picture, GitHub links, and <span className="font-mono">index.csv</span> with what
             happened to each video.
           </p>
         </div>

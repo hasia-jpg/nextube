@@ -12,6 +12,8 @@ import {
 import { detectYoutubeUrlType } from '../../data/mockData';
 import { ApiError, inspect } from '../../lib/api';
 import { buildDownloadOptions } from '../../lib/downloadOptions';
+import { MAX_BATCH_LINKS, parseLinks } from '../../lib/links';
+import { BatchSettings } from '../../lib/useWaitingList';
 import { CreateJobPayload, InspectResult } from '../../types/nextube';
 import {
   AudioChoice,
@@ -20,10 +22,13 @@ import {
   getDefaultSubtitleLanguages,
   VideoQuality,
 } from '../../lib/preferences';
+import { inspectStatusText } from '../../lib/format';
 import {
   Banner,
   Button,
   Chip,
+  ChoiceGroup,
+  LiveStatus,
   SegmentedControl,
   SkeletonCard,
   StatusBadge,
@@ -35,6 +40,8 @@ interface DownloadScreenProps {
   onUrlChange: (url: string) => void;
   /** Resolves when the job was created (or the failure was reported to the person). */
   onAddToQueue: (payload: CreateJobPayload) => Promise<void>;
+  /** Several links at once, all with the same settings. */
+  onAddBatch: (urls: string[], settings: BatchSettings) => void;
 }
 
 /** What the screen knows about the pasted link. */
@@ -51,12 +58,16 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
   url,
   onUrlChange,
   onAddToQueue,
+  onAddBatch,
 }) => {
   const activeUrl = url;
   const detected = detectYoutubeUrlType(activeUrl);
 
   const [inspectState, setInspectState] = useState<InspectState>({ status: 'idle' });
   const [submitting, setSubmitting] = useState(false);
+  const [batch, setBatch] = useState(false);
+  const [batchText, setBatchText] = useState('');
+  const parsed = useMemo(() => parseLinks(batchText), [batchText]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [rangeStart, setRangeStart] = useState('1');
   const [rangeEnd, setRangeEnd] = useState('');
@@ -81,7 +92,7 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
   const lookupLive = detected === 'channel' && includeLive;
 
   useEffect(() => {
-    const trimmed = url.trim();
+    const trimmed = batch ? '' : url.trim(); // several links are read one by one when they are added
     if (!trimmed) {
       setInspectState({ status: 'idle' });
       return;
@@ -110,7 +121,7 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [url, lookupShorts, lookupLive]);
+  }, [url, batch, lookupShorts, lookupLive]);
 
   const result = inspectState.status === 'ready' ? inspectState.result : null;
 
@@ -152,12 +163,13 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
   };
 
   const selectedCount = filteredVideos.filter((v) => selectedIds.includes(v.id)).length;
-  const canSubmit = result !== null && selectedCount > 0 && !submitting;
+  const canSubmit = batch ? parsed.links.length > 0 : result !== null && selectedCount > 0 && !submitting;
+  const submitLabel = batch
+    ? `Add ${parsed.links.length} ${parsed.links.length === 1 ? 'link' : 'links'} to queue`
+    : `Add to queue (${selectedCount})`;
 
   const handleQueueSubmit = async () => {
-    if (!result || selectedCount === 0 || submitting) return;
-    const options = buildDownloadOptions({
-      kind: result.kind,
+    const settings: BatchSettings = {
       quality,
       audioOnly,
       subLangs,
@@ -170,9 +182,18 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
       skipDownloaded,
       speedLimit,
       retryPasses,
+      sinceDate,
+    };
+    if (batch) {
+      if (parsed.links.length > 0) onAddBatch(parsed.links, settings);
+      return;
+    }
+    if (!result || selectedCount === 0 || submitting) return;
+    const options = buildDownloadOptions({
+      ...settings,
+      kind: result.kind,
       rangeStart,
       rangeEnd,
-      sinceDate,
       selectedIds: filteredVideos.filter((v) => selectedIds.includes(v.id)).map((v) => v.id),
     });
     setSubmitting(true);
@@ -203,32 +224,88 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
           onClick={handleQueueSubmit}
           disabled={!canSubmit}
         >
-          Add to queue ({selectedCount})
+          {submitLabel}
         </Button>
       </div>
 
       {/* URL Input + Preview Card */}
       <div className="tn-card p-4 sm:p-5 space-y-4">
-        <div className="relative">
-          <Link2 className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={activeUrl}
-            onChange={(e) => onUrlChange(e.target.value)}
-            placeholder="Paste a YouTube video, playlist, or channel URL..."
-            className="tn-input w-full pl-9 pr-28 py-2.5 text-xs sm:text-sm font-mono"
-          />
-          {(result || detected !== 'unknown') && (
-            <span className="absolute right-2.5 top-1/2 -translate-y-1/2">
-              <StatusBadge tone="cyan" dot>
-                {(result ? result.kind : detected).toUpperCase()}
-              </StatusBadge>
-            </span>
-          )}
-        </div>
+        <SegmentedControl
+          size="sm"
+          label="How many links"
+          value={batch ? 'many' : 'one'}
+          onChange={(value) => setBatch(value === 'many')}
+          options={[
+            { label: 'One link', value: 'one' },
+            { label: 'Several links', value: 'many' },
+          ]}
+        />
+        {batch && (
+          <div className="space-y-2">
+            <label htmlFor="batch-links" className="text-xs font-medium text-[var(--muted)] block">
+              YouTube links, one per line (up to {MAX_BATCH_LINKS})
+            </label>
+            <textarea
+              id="batch-links"
+              rows={6}
+              value={batchText}
+              onChange={(e) => setBatchText(e.target.value)}
+              spellCheck={false}
+              aria-describedby="batch-summary"
+              className="tn-input w-full px-3 py-2.5 text-xs sm:text-sm font-mono resize-y"
+            />
+            <div id="batch-summary" aria-live="polite" className="text-xs text-[var(--muted)] space-y-1">
+              <p>
+                {parsed.links.length === 0
+                  ? 'Videos, playlists and channels can be mixed. Every link uses the options on this page.'
+                  : `${parsed.links.length} ${parsed.links.length === 1 ? 'link' : 'links'} ready. Playlists and channels are downloaded whole, up to the server's limit.`}
+              </p>
+              {parsed.extra > 0 && (
+                <p className="text-[var(--warning)]">
+                  {parsed.extra} more {parsed.extra === 1 ? 'link is' : 'links are'} left out. Add{' '}
+                  {parsed.extra === 1 ? 'it' : 'them'} in a second batch.
+                </p>
+              )}
+              {parsed.rejected.length > 0 && (
+                <p className="text-[var(--warning)] break-words">
+                  Not a YouTube link: {parsed.rejected.slice(0, 3).map((l) => l.slice(0, 60)).join(', ')}
+                  {parsed.rejected.length > 3 && ` and ${parsed.rejected.length - 3} more`}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+        {!batch && (
+          <div className="relative">
+            <Link2 className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              aria-label="YouTube link to download"
+              value={activeUrl}
+              onChange={(e) => onUrlChange(e.target.value)}
+              onPaste={(e) => {
+                const text = e.clipboardData.getData('text');
+                if (parseLinks(text).links.length < 2) return;
+                e.preventDefault(); // a one-line field would run the links together
+                setBatchText(text);
+                setBatch(true);
+              }}
+              placeholder="Paste a YouTube video, playlist, or channel URL..."
+              className="tn-input w-full pl-9 pr-28 py-2.5 text-xs sm:text-sm font-mono"
+            />
+            {(result || detected !== 'unknown') && (
+              <span className="absolute right-2.5 top-1/2 -translate-y-1/2">
+                <StatusBadge tone="cyan" dot>
+                  {(result ? result.kind : detected).toUpperCase()}
+                </StatusBadge>
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Detected Preview Card */}
-        {inspectState.status === 'idle' && (
+        <LiveStatus>{inspectStatusText(inspectState)}</LiveStatus>
+        {!batch && inspectState.status === 'idle' && (
           <p className="text-xs text-[var(--muted)]">
             Paste a link above to see what is in it. Nothing is downloaded until you add it to the queue.
           </p>
@@ -242,7 +319,7 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
             {result.thumbnail && (
               <img
                 src={result.thumbnail}
-                alt={result.title}
+                alt=""
                 className="w-full sm:w-44 h-26 rounded-lg object-cover border border-[var(--border)] shrink-0"
               />
             )}
@@ -268,152 +345,175 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
       {/* Main Split: Video Table + Options Panel */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Playlist / Channel Video Table */}
-        <div className="lg:col-span-8 tn-card overflow-hidden">
-          <div className="p-4 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <ListVideo className="w-4 h-4 text-[var(--accent)]" />
-              <span className="text-sm font-semibold">
-                {result?.kind === 'channel' ? 'Channel Videos' : result?.kind === 'video' ? 'Video' : 'Playlist Items'}
-              </span>
-              <span className="text-xs font-mono text-[var(--muted)]">
-                ({filteredVideos.length} shown)
-              </span>
-            </div>
-
-            {/* Range & Since Date Filters */}
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <div className="flex items-center gap-1.5 bg-[var(--bg)] border border-[var(--border)] rounded-lg px-2 py-1">
-                <Filter className="w-3.5 h-3.5 text-[var(--muted)]" />
-                <span className="text-[var(--muted)]">Range</span>
-                <input
-                  type="number"
-                  min={1}
-                  value={rangeStart}
-                  onChange={(e) => setRangeStart(e.target.value)}
-                  className="w-10 bg-transparent text-center font-mono focus:outline-none"
-                />
-                <span className="text-[var(--muted)]">–</span>
-                <input
-                  type="number"
-                  min={1}
-                  value={rangeEnd}
-                  onChange={(e) => setRangeEnd(e.target.value)}
-                  className="w-10 bg-transparent text-center font-mono focus:outline-none"
-                />
+        {!batch && (
+          <div className="lg:col-span-8 tn-card overflow-hidden">
+            <div className="p-4 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <ListVideo className="w-4 h-4 text-[var(--accent)]" />
+                <h2 className="text-sm font-semibold">
+                  {result?.kind === 'channel' ? 'Channel Videos' : result?.kind === 'video' ? 'Video' : 'Playlist Items'}
+                </h2>
+                <span className="text-xs font-mono text-[var(--muted)]">
+                  ({filteredVideos.length} shown)
+                </span>
               </div>
 
-              <div className="flex items-center gap-1.5 bg-[var(--bg)] border border-[var(--border)] rounded-lg px-2 py-1">
-                <Calendar className="w-3.5 h-3.5 text-[var(--muted)]" />
-                <span className="text-[var(--muted)]">Since</span>
-                <input
-                  type="date"
-                  value={sinceDate}
-                  onChange={(e) => setSinceDate(e.target.value)}
-                  className="bg-transparent font-mono text-xs focus:outline-none"
-                />
+              {/* Range & Since Date Filters */}
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <div className="flex items-center gap-1.5 bg-[var(--bg)] border border-[var(--field-border)] rounded-lg px-2 py-1">
+                  <Filter className="w-3.5 h-3.5 text-[var(--muted)]" />
+                  <span className="text-[var(--muted)]">Range</span>
+                  <input
+                    type="number"
+                    aria-label="First video of the range"
+                    min={1}
+                    value={rangeStart}
+                    onChange={(e) => setRangeStart(e.target.value)}
+                    className="w-10 bg-transparent text-center font-mono rounded"
+                  />
+                  <span className="text-[var(--muted)]">–</span>
+                  <input
+                    type="number"
+                    aria-label="Last video of the range"
+                    min={1}
+                    value={rangeEnd}
+                    onChange={(e) => setRangeEnd(e.target.value)}
+                    className="w-10 bg-transparent text-center font-mono rounded"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1.5 bg-[var(--bg)] border border-[var(--field-border)] rounded-lg px-2 py-1">
+                  <Calendar className="w-3.5 h-3.5 text-[var(--muted)]" />
+                  <span className="text-[var(--muted)]">Since</span>
+                  <input
+                    type="date"
+                    aria-label="Only videos since"
+                    value={sinceDate}
+                    onChange={(e) => setSinceDate(e.target.value)}
+                    className="bg-transparent font-mono text-xs rounded"
+                  />
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[var(--border)] text-[11px] font-mono uppercase text-[var(--muted)] bg-[var(--bg)]/60">
-                  <th className="py-2.5 px-4 w-10">
-                    <button
-                      type="button"
-                      onClick={toggleAll}
-                      className="text-[var(--muted)] hover:text-[var(--accent)] cursor-pointer"
-                    >
-                      {filteredVideos.length > 0 &&
-                      filteredVideos.every((v) => selectedIds.includes(v.id)) ? (
-                        <CheckSquare className="w-4 h-4 text-[var(--accent)]" />
-                      ) : (
-                        <Square className="w-4 h-4" />
-                      )}
-                    </button>
-                  </th>
-                  <th className="py-2.5 px-2 w-10">#</th>
-                  <th className="py-2.5 px-3">Video</th>
-                  <th className="py-2.5 px-3">Length</th>
-                  <th className="py-2.5 px-3">Est. Size</th>
-                  <th className="py-2.5 px-3">Captions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)] text-sm">
-                {filteredVideos.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="py-8 px-4 text-center text-xs text-[var(--muted)]">
-                      {result
-                        ? 'No videos match the current filters.'
-                        : 'The videos will appear here once the link is read.'}
-                    </td>
-                  </tr>
-                )}
-                {filteredVideos.map((v) => {
-                  const checked = selectedIds.includes(v.id);
-                  return (
-                    <tr
-                      key={v.id}
-                      onClick={() => toggleVideo(v.id)}
-                      className={`cursor-pointer transition-colors ${
-                        checked ? 'bg-[var(--accent)]/5' : 'hover:bg-[var(--elevated)]/40'
-                      }`}
-                    >
-                      <td className="py-3 px-4">
-                        {checked ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[var(--border)] text-[11px] font-mono uppercase text-[var(--muted)] bg-[var(--bg)]/60">
+                    <th className="py-2.5 px-4 w-10">
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={
+                          selectedCount === 0 ? false : selectedCount === filteredVideos.length ? true : 'mixed'
+                        }
+                        aria-label="All videos"
+                        onClick={toggleAll}
+                        className="p-1 -m-1 rounded text-[var(--muted)] hover:text-[var(--accent)] cursor-pointer"
+                      >
+                        {filteredVideos.length > 0 &&
+                        filteredVideos.every((v) => selectedIds.includes(v.id)) ? (
                           <CheckSquare className="w-4 h-4 text-[var(--accent)]" />
                         ) : (
-                          <Square className="w-4 h-4 text-[var(--muted)]" />
+                          <Square className="w-4 h-4" />
                         )}
-                      </td>
-                      <td className="py-3 px-2 font-mono text-xs text-[var(--muted)]">
-                        {String(v.index).padStart(2, '0')}
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="flex items-center gap-3">
-                          {v.thumbnail && (
-                            <img
-                              src={v.thumbnail}
-                              alt={v.title}
-                              className="w-12 h-8 rounded object-cover border border-[var(--border)] shrink-0 hidden sm:block"
-                            />
-                          )}
-                          <div className="min-w-0">
-                            <div className="font-medium text-xs sm:text-sm truncate max-w-[260px] sm:max-w-[340px]">
-                              {v.title}
-                            </div>
-                            <div className="text-[11px] font-mono text-[var(--muted)]">
-                              {v.publishedAt || '—'}
-                              {v.isShort && ' · Short'}
-                              {v.isLive && ' · Live'}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 font-mono text-xs">{v.duration}</td>
-                      <td className="py-3 px-3 font-mono text-xs text-[var(--muted)]">
-                        {v.sizeEstimate || '—'}
-                      </td>
-                      <td className="py-3 px-3">
-                        {v.hasCaptions === null ? (
-                          <StatusBadge tone="neutral">—</StatusBadge>
-                        ) : v.hasCaptions ? (
-                          <StatusBadge tone="success">Yes</StatusBadge>
-                        ) : (
-                          <StatusBadge tone="neutral">None</StatusBadge>
-                        )}
+                      </button>
+                    </th>
+                    <th className="py-2.5 px-2 w-10">#</th>
+                    <th className="py-2.5 px-3">Video</th>
+                    <th className="py-2.5 px-3">Length</th>
+                    <th className="py-2.5 px-3">Est. Size</th>
+                    <th className="py-2.5 px-3">Captions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)] text-sm">
+                  {filteredVideos.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="py-8 px-4 text-center text-xs text-[var(--muted)]">
+                        {result
+                          ? 'No videos match the current filters.'
+                          : 'The videos will appear here once the link is read.'}
                       </td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  )}
+                  {filteredVideos.map((v) => {
+                    const checked = selectedIds.includes(v.id);
+                    return (
+                      <tr
+                        key={v.id}
+                        onClick={() => toggleVideo(v.id)}
+                        className={`cursor-pointer transition-colors ${
+                          checked ? 'bg-[var(--accent)]/5' : 'hover:bg-[var(--elevated)]/40'
+                        }`}
+                      >
+                        <td className="py-3 px-4">
+                          {/* The row takes clicks anywhere; this is the same switch for the keyboard. */}
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={checked}
+                            aria-label={v.title}
+                            onClick={(e) => {
+                              e.stopPropagation(); // or the row would switch it back
+                              toggleVideo(v.id);
+                            }}
+                            className="block p-1 -m-1 rounded cursor-pointer"
+                          >
+                            {checked ? (
+                              <CheckSquare className="w-4 h-4 text-[var(--accent)]" />
+                            ) : (
+                              <Square className="w-4 h-4 text-[var(--muted)]" />
+                            )}
+                          </button>
+                        </td>
+                        <td className="py-3 px-2 font-mono text-xs text-[var(--muted)]">
+                          {String(v.index).padStart(2, '0')}
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="flex items-center gap-3">
+                            {v.thumbnail && (
+                              <img
+                                src={v.thumbnail}
+                                alt=""
+                                className="w-12 h-8 rounded object-cover border border-[var(--border)] shrink-0 hidden sm:block"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <div className="font-medium text-xs sm:text-sm truncate max-w-[260px] sm:max-w-[340px]">
+                                {v.title}
+                              </div>
+                              <div className="text-[11px] font-mono text-[var(--muted)]">
+                                {v.publishedAt || '—'}
+                                {v.isShort && ' · Short'}
+                                {v.isLive && ' · Live'}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 font-mono text-xs">{v.duration}</td>
+                        <td className="py-3 px-3 font-mono text-xs text-[var(--muted)]">
+                          {v.sizeEstimate || '—'}
+                        </td>
+                        <td className="py-3 px-3">
+                          {v.hasCaptions === null ? (
+                            <StatusBadge tone="neutral">—</StatusBadge>
+                          ) : v.hasCaptions ? (
+                            <StatusBadge tone="success">Yes</StatusBadge>
+                          ) : (
+                            <StatusBadge tone="neutral">None</StatusBadge>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Options Panel */}
-        <div className="lg:col-span-4 tn-card p-5 space-y-5">
+        <div className={`${batch ? 'lg:col-span-12' : 'lg:col-span-4'} tn-card p-5 space-y-5`}>
           <div className="flex items-center gap-2 pb-3 border-b border-[var(--border)]">
             <Sliders className="w-4 h-4 text-[var(--accent)]" />
             <h2 className="text-base font-semibold">Download Options</h2>
@@ -421,8 +521,8 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
 
           {/* Quality */}
           <div className="space-y-2">
-            <label className="text-xs font-medium text-[var(--muted)]">Video Quality</label>
-            <div className="flex flex-wrap gap-1.5">
+            <span className="text-xs font-medium text-[var(--muted)]">Video Quality</span>
+            <ChoiceGroup label="Video quality">
               {(['Best', '1080p', '720p', '480p', '360p'] as const).map((q) => (
                 <Chip
                   key={q}
@@ -436,15 +536,16 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
                   {q}
                 </Chip>
               ))}
-            </div>
+            </ChoiceGroup>
           </div>
 
           {/* Audio Only */}
           <div className="space-y-2">
-            <label className="text-xs font-medium text-[var(--muted)]">Audio Only</label>
+            <span className="text-xs font-medium text-[var(--muted)]">Audio Only</span>
             <div>
               <SegmentedControl
                 size="sm"
+                label="Audio only"
                 value={audioOnly}
                 onChange={setAudioOnly}
                 options={[
@@ -459,9 +560,10 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
           {/* Subtitles */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-medium text-[var(--muted)]">Subtitles</label>
+              <span className="text-xs font-medium text-[var(--muted)]">Subtitles</span>
               <SegmentedControl
                 size="sm"
+                label="Kind of subtitles"
                 value={subMode}
                 onChange={setSubMode}
                 options={[
@@ -470,7 +572,7 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
                 ]}
               />
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <ChoiceGroup label="Subtitle languages">
               {['en', 'en-US', 'es', 'de', 'ja'].map((lang) => (
                 <Chip
                   key={lang}
@@ -481,7 +583,7 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
                   {lang}
                 </Chip>
               ))}
-            </div>
+            </ChoiceGroup>
           </div>
 
           {/* Embed & Channel Toggles */}
@@ -518,10 +620,8 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
 
           {/* Speed Limit & Retries */}
           <div className="grid grid-cols-2 gap-3 pt-2 border-t border-[var(--border)]">
-            <div>
-              <label className="text-[11px] font-medium text-[var(--muted)] block mb-1">
-                Speed limit
-              </label>
+            <label className="block">
+              <span className="text-[11px] font-medium text-[var(--muted)] block mb-1">Speed limit</span>
               <select
                 value={speedLimit}
                 onChange={(e) => setSpeedLimit(e.target.value)}
@@ -532,11 +632,9 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
                 <option>5 MB/s</option>
                 <option>2 MB/s</option>
               </select>
-            </div>
-            <div>
-              <label className="text-[11px] font-medium text-[var(--muted)] block mb-1">
-                Retry passes
-              </label>
+            </label>
+            <label className="block">
+              <span className="text-[11px] font-medium text-[var(--muted)] block mb-1">Retry passes</span>
               <select
                 value={retryPasses}
                 onChange={(e) => setRetryPasses(e.target.value)}
@@ -546,7 +644,7 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
                 <option>5</option>
                 <option>10</option>
               </select>
-            </div>
+            </label>
           </div>
 
           <Button
@@ -556,7 +654,7 @@ export const DownloadScreen: React.FC<DownloadScreenProps> = ({
             onClick={handleQueueSubmit}
             disabled={!canSubmit}
           >
-            Add to queue ({selectedCount})
+            {submitLabel}
           </Button>
         </div>
       </div>

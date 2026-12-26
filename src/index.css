@@ -12,8 +12,6 @@
 @import '@fontsource/jetbrains-mono/latin-600.css';
 @import '@fontsource/jetbrains-mono/latin-700.css';
 @import 'tailwindcss';
-@import 'tw-animate-css';
-@import 'shadcn/tailwind.css';
 
 @custom-variant dark (&:is(.dark *));
 
@@ -48,11 +46,10 @@
   --error: #ef7a6e;
 
   --code-bg: #0e0c0a;
-  --overlay: rgba(10, 8, 6, 0.72);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45);
-  --shadow-pop: 0 16px 40px -12px rgba(0, 0, 0, 0.75);
   --shadow-hero: 0 24px 70px -20px rgba(0, 0, 0, 0.8);
-  --focus-ring: rgba(232, 169, 74, 0.25);
+  --focus: #e8a94a; /* keyboard focus outline: at least 3:1 on every surface */
+  --field-border: #7a6a58; /* edges of inputs and switches: at least 3:1 */
   --hero-img-opacity: 0.7;
   --hero-scrim-top: rgba(18, 16, 13, 0.45);
   --hero-scrim-mid: rgba(18, 16, 13, 0.74);
@@ -71,47 +68,25 @@
   --text: #2a2118;
   --muted: #6e5f4e;
 
-  --accent: #93560f;
+  --accent: #844c0d;
   --accent-fill: #e8a94a;
   --accent-rgb: 232, 169, 74;
   --on-accent: #1a1206;
-  --secondary: #3f6e66;
+  --secondary: #376159;
   --secondary-fill: #6f9a92;
-  --success: #3f7a3a;
-  --warning: #b4531f;
+  --success: #326630;
+  --warning: #974217;
   --error: #b42318;
 
   --code-bg: #fbf6ee;
-  --overlay: rgba(42, 33, 24, 0.45);
   --shadow-card: 0 1px 2px rgba(60, 40, 20, 0.05), 0 1px 3px rgba(60, 40, 20, 0.07);
-  --shadow-pop: 0 16px 40px -12px rgba(60, 40, 20, 0.2);
   --shadow-hero: 0 24px 60px -24px rgba(60, 40, 20, 0.25);
-  --focus-ring: rgba(201, 132, 40, 0.25);
+  --focus: #844c0d;
+  --field-border: #8d7a63;
   --hero-img-opacity: 0.5;
   --hero-scrim-top: rgba(247, 241, 232, 0.6);
   --hero-scrim-mid: rgba(247, 241, 232, 0.85);
   --hero-lede: #2a2118;
-}
-
-/* shadcn/ui tokens, derived from the NexTube tokens so both systems switch together. */
-:root,
-.dark,
-[data-theme='light'] {
-  --background: var(--bg);
-  --foreground: var(--text);
-  --card: var(--surface);
-  --card-foreground: var(--text);
-  --popover: var(--surface);
-  --popover-foreground: var(--text);
-  --primary: var(--accent-fill);
-  --primary-foreground: var(--on-accent);
-  --secondary-foreground: var(--text);
-  --muted-foreground: var(--muted);
-  --accent-foreground: var(--text);
-  --destructive: var(--error);
-  --input: var(--border);
-  --ring: var(--accent-fill);
-  --radius: 0.625rem;
 }
 
 @theme inline {
@@ -120,36 +95,19 @@
   --font-serif: Georgia, 'Times New Roman', Times, serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  /* Our --muted/--accent/--secondary are text colors; shadcn uses these names as surfaces. */
-  --color-secondary: var(--elevated);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--hover);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--hover);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.125rem;
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    border-color: var(--border);
+    /* the same values as :focus-visible below, so an outline never fades in from another colour */
+    outline-color: var(--focus);
+    outline-width: 2px;
   }
 
   html {
@@ -214,29 +172,9 @@
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
-/* Chips and controls laid over video thumbnails: fixed warm-dark in both themes. */
-.tn-media-chip {
-  background-color: rgba(18, 16, 13, 0.82);
-  color: #f2e8da;
-  backdrop-filter: blur(4px);
-}
-
-.tn-tooltip {
-  background-color: var(--elevated);
-  color: var(--text);
-  border: 1px solid var(--border-strong);
-  box-shadow: var(--shadow-pop);
-}
-
-.tn-elevated {
-  background-color: var(--elevated);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-}
-
 .tn-input {
   background-color: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   color: var(--text);
   border-radius: 8px;
   transition:
@@ -247,18 +185,45 @@
 
 .tn-input::placeholder {
   color: var(--muted);
-  opacity: 0.8;
+  opacity: 1;
 }
 
 .tn-input:hover {
-  border-color: var(--border-strong);
+  border-color: var(--muted);
 }
 
-.tn-input:focus,
-.tn-focus:focus-visible {
+/* One visible outline for everything the keyboard can reach. Unlayered, so no utility class switches it off. */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The calendar button inside a date field is a Tab stop of its own. */
+input::-webkit-calendar-picker-indicator:focus-visible {
+  outline: 2px solid var(--focus);
+}
+
+/* Rows that fill a clipped box: draw the outline inside, or it is cut off. */
+.tn-focus-inset:focus-visible {
+  outline-offset: -2px;
+}
+
+/* A card that is really a text field with a button in it. The box shows the focus for the field. */
+.tn-field-box {
+  border-color: var(--field-border);
+}
+.tn-field-box:has(input:focus) {
+  outline: 2px solid var(--focus);
+}
+
+.tn-focus-parent:focus-visible,
+main:focus {
   outline: none;
-  border-color: var(--accent-fill);
-  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.tn-input:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
 }
 
 /* Native form controls (date pickers, selects) follow the active theme. */
@@ -283,20 +248,6 @@ select.tn-input option {
 }
 ::-webkit-scrollbar-thumb:hover {
   background-color: var(--muted);
-}
-
-@keyframes pulseGlow {
-  0%,
-  100% {
-    opacity: 0.7;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-.animate-pulse-glow {
-  animation: pulseGlow 2.4s ease-in-out infinite;
 }
 
 /* ---------- Landing top nav motion ---------- */
@@ -394,13 +345,16 @@ select.tn-input option {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
 }
 
 @media (max-width: 639px) {
-  .tn-card,
-  .tn-elevated {
+  .tn-card {
     border-radius: 10px;
   }
 }

@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { CheckSquare, FileAudio, FolderOpen, RefreshCw, Square } from 'lucide-react';
-import { ApiError, listJobFiles } from '../../lib/api';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { CheckSquare, FileAudio, FolderOpen, RefreshCw, Square, Upload, X } from 'lucide-react';
+import { ApiError, listJobFiles, uploadFile } from '../../lib/api';
 import {
   AUDIO_KBPS,
   audioMegabytesPerMinute,
@@ -8,16 +8,20 @@ import {
   CONVERT_FORMATS,
   isAudioFormat,
   isMediaFile,
+  MEDIA_ACCEPT,
   VIDEO_QUALITIES,
 } from '../../lib/convertOptions';
-import { formatBytes } from '../../lib/format';
-import { JobFileDto } from '../../lib/jobs';
+import { countLabel, formatBytes } from '../../lib/format';
+import { JobFileDto, mapJob } from '../../lib/jobs';
+import { useSystemStatus } from '../../lib/useSystemStatus';
 import { CreateJobPayload, QueueJob } from '../../types/nextube';
-import { Banner, Button, Chip, SkeletonCard } from '../ui/Primitives';
+import { Banner, Button, Chip, ChoiceGroup, LiveStatus, ProgressBar, SkeletonCard } from '../ui/Primitives';
 
 interface ConvertScreenProps {
   jobs: QueueJob[];
   onAddToQueue: (payload: CreateJobPayload) => Promise<void>;
+  /** A file from this computer has arrived on the server, as a finished job. */
+  onUploaded: (job: QueueJob) => void;
 }
 
 type FilesState =
@@ -26,7 +30,7 @@ type FilesState =
   | { status: 'ready'; files: JobFileDto[] }
   | { status: 'error'; message: string };
 
-export const ConvertScreen: React.FC<ConvertScreenProps> = ({ jobs, onAddToQueue }) => {
+export const ConvertScreen: React.FC<ConvertScreenProps> = ({ jobs, onAddToQueue, onUploaded }) => {
   // Only finished jobs have files that are complete and safe to read.
   const finished = useMemo(() => jobs.filter((j) => j.state === 'completed'), [jobs]);
   const [sourceId, setSourceId] = useState<string | null>(null);
@@ -36,6 +40,38 @@ export const ConvertScreen: React.FC<ConvertScreenProps> = ({ jobs, onAddToQueue
   const [audioKbps, setAudioKbps] = useState<number>(192);
   const [videoQuality, setVideoQuality] = useState('balanced');
   const [submitting, setSubmitting] = useState(false);
+
+  const system = useSystemStatus();
+  const maxUploadBytes = system.phase === 'ready' ? system.status.maxUploadBytes : 0;
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [upload, setUpload] = useState<{ name: string; percent: number; controller: AbortController } | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const handleUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadError(null);
+    if (!isMediaFile(file.name)) {
+      setUploadError('Only audio and video files can be converted.');
+      return;
+    }
+    if (maxUploadBytes > 0 && file.size > maxUploadBytes) {
+      setUploadError(`This file is too large (${formatBytes(file.size)}). The limit is ${formatBytes(maxUploadBytes)}.`);
+      return;
+    }
+    const controller = new AbortController();
+    setUpload({ name: file.name, percent: 0, controller });
+    try {
+      const job = mapJob(
+        await uploadFile(file, (percent) => setUpload({ name: file.name, percent, controller }), controller.signal),
+      );
+      onUploaded(job);
+      setSourceId(job.id);
+    } catch (error) {
+      if (!controller.signal.aborted) setUploadError(error instanceof Error ? error.message : 'Please try again.');
+    } finally {
+      setUpload(null);
+    }
+  };
 
   const source = finished.find((j) => j.id === sourceId) ?? null;
 
@@ -98,7 +134,7 @@ export const ConvertScreen: React.FC<ConvertScreenProps> = ({ jobs, onAddToQueue
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Convert</h1>
           <p className="text-xs sm:text-sm text-[var(--muted)] mt-0.5">
-            Turn the files of a finished job into MP3, M4A, MP4 or WebM with FFmpeg on the server.
+            Turn the files of a finished job, or a file from your computer, into MP3, M4A, MP4 or WebM.
           </p>
         </div>
         <Button size="lg" icon={<RefreshCw className="w-4 h-4" />} onClick={handleSubmit} disabled={!canSubmit}>
@@ -110,14 +146,53 @@ export const ConvertScreen: React.FC<ConvertScreenProps> = ({ jobs, onAddToQueue
         <div className="lg:col-span-7 space-y-6">
           {/* 1. Which finished job */}
           <div className="tn-card overflow-hidden">
-            <div className="p-4 border-b border-[var(--border)] flex items-center gap-2">
-              <FolderOpen className="w-4 h-4 text-[var(--accent)]" />
-              <span className="text-sm font-semibold">1. Choose a finished job</span>
+            <div className="p-4 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <FolderOpen className="w-4 h-4 text-[var(--accent)]" />
+                <h2 className="text-sm font-semibold">1. Choose a finished job or your own file</h2>
+              </div>
+              <input
+                ref={fileInput}
+                type="file"
+                accept={MEDIA_ACCEPT}
+                aria-label="File to convert"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = ''; // so choosing the same file again still triggers
+                  void handleUpload(file);
+                }}
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                icon={upload ? <X className="w-3.5 h-3.5" /> : <Upload className="w-3.5 h-3.5" />}
+                onClick={() => (upload ? upload.controller.abort() : fileInput.current?.click())}
+              >
+                {upload ? 'Cancel upload' : 'Upload a file'}
+              </Button>
             </div>
+            <LiveStatus>{upload ? `Uploading ${upload.name}` : ''}</LiveStatus>
+            {upload && (
+              <div className="p-4 border-b border-[var(--border)] space-y-2">
+                <div className="flex items-center justify-between gap-3 text-xs">
+                  <span className="min-w-0 truncate">{upload.name}</span>
+                  <span className="shrink-0 font-mono text-[var(--muted)]">
+                    {upload.percent < 100 ? `${Math.round(upload.percent)}%` : 'Saving…'}
+                  </span>
+                </div>
+                <ProgressBar value={upload.percent} label={`Uploading ${upload.name}`} height="sm" />
+              </div>
+            )}
+            {uploadError && (
+              <div className="p-4 border-b border-[var(--border)]">
+                <Banner tone="error" title="Could not upload the file" description={uploadError} />
+              </div>
+            )}
             {finished.length === 0 ? (
               <p className="p-6 text-xs text-[var(--muted)]">
-                Nothing to convert yet. Download something first; its files appear here when the job has
-                finished and stay for 24 hours.
+                Nothing to convert yet. Upload a file, or download something first; its files appear here when the
+                job has finished and stay for 24 hours.
               </p>
             ) : (
               <ul className="max-h-64 overflow-y-auto divide-y divide-[var(--border)]">
@@ -125,8 +200,9 @@ export const ConvertScreen: React.FC<ConvertScreenProps> = ({ jobs, onAddToQueue
                   <li key={job.id}>
                     <button
                       type="button"
+                      aria-pressed={job.id === sourceId}
                       onClick={() => setSourceId(job.id)}
-                      className={`w-full flex items-center gap-3 px-4 py-2.5 text-left cursor-pointer hover:bg-[var(--elevated)]/50 ${
+                      className={`tn-focus-inset w-full flex items-center gap-3 px-4 py-2.5 text-left cursor-pointer hover:bg-[var(--elevated)]/50 ${
                         job.id === sourceId ? 'bg-[var(--elevated)]' : ''
                       }`}
                     >
@@ -151,7 +227,7 @@ export const ConvertScreen: React.FC<ConvertScreenProps> = ({ jobs, onAddToQueue
             <div className="p-4 border-b border-[var(--border)] flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <FileAudio className="w-4 h-4 text-[var(--accent)]" />
-                <span className="text-sm font-semibold">2. Choose files</span>
+                <h2 className="text-sm font-semibold">2. Choose files</h2>
                 <span className="text-xs font-mono text-[var(--muted)]">
                   ({selected.length} of {files.length} ticked)
                 </span>
@@ -170,6 +246,13 @@ export const ConvertScreen: React.FC<ConvertScreenProps> = ({ jobs, onAddToQueue
                 {allSelected ? 'Untick all' : 'Tick all'}
               </button>
             </div>
+            <LiveStatus>
+              {filesState.status === 'loading'
+                ? 'Loading the files…'
+                : filesState.status === 'ready'
+                  ? countLabel(files.length, 'file', 'files')
+                  : ''}
+            </LiveStatus>
             {filesState.status === 'idle' && (
               <p className="p-6 text-xs text-[var(--muted)]">Choose a job above to see its audio and video files.</p>
             )}
@@ -196,8 +279,10 @@ export const ConvertScreen: React.FC<ConvertScreenProps> = ({ jobs, onAddToQueue
                     <li key={file.path}>
                       <button
                         type="button"
+                        role="checkbox"
+                        aria-checked={checked}
                         onClick={() => toggleFile(file.path)}
-                        className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-[var(--elevated)]/50 cursor-pointer"
+                        className="tn-focus-inset w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-[var(--elevated)]/50 cursor-pointer"
                       >
                         {checked ? (
                           <CheckSquare className="w-4 h-4 text-[var(--accent)] shrink-0" />
@@ -220,14 +305,14 @@ export const ConvertScreen: React.FC<ConvertScreenProps> = ({ jobs, onAddToQueue
         {/* 3. Target */}
         <div className="lg:col-span-5 tn-card p-4 sm:p-5 space-y-5">
           <div className="space-y-2">
-            <span className="text-xs font-medium text-[var(--muted)] block">3. Convert to</span>
-            <div className="flex flex-wrap gap-1.5">
+            <h2 className="text-xs font-medium text-[var(--muted)] block">3. Convert to</h2>
+            <ChoiceGroup label="Convert to">
               {CONVERT_FORMATS.map((f) => (
                 <Chip key={f.value} mono selected={format === f.value} onClick={() => setFormat(f.value)}>
                   {f.label}
                 </Chip>
               ))}
-            </div>
+            </ChoiceGroup>
           </div>
 
           <div className="space-y-2">
@@ -236,36 +321,36 @@ export const ConvertScreen: React.FC<ConvertScreenProps> = ({ jobs, onAddToQueue
             </span>
             {audioTarget ? (
               <>
-                <div className="flex flex-wrap gap-1.5">
+                <ChoiceGroup label="Audio bitrate">
                   {AUDIO_KBPS.map((kbps) => (
                     <Chip key={kbps} mono selected={audioKbps === kbps} onClick={() => setAudioKbps(kbps)}>
                       {kbps} kbps
                     </Chip>
                   ))}
-                </div>
+                </ChoiceGroup>
                 <p className="text-[11px] text-[var(--muted)]">
                   About {audioMegabytesPerMinute(audioKbps)} MB per minute of sound.
                 </p>
               </>
             ) : (
               <>
-                <div className="flex flex-wrap gap-1.5">
+                <ChoiceGroup label="Video quality">
                   {VIDEO_QUALITIES.map((q) => (
                     <Chip key={q.value} selected={videoQuality === q.value} onClick={() => setVideoQuality(q.value)}>
                       {q.label}
                     </Chip>
                   ))}
-                </div>
+                </ChoiceGroup>
                 <p className="text-[11px] text-[var(--muted)]">
                   Sound uses the bitrate below. High keeps the most detail and makes the biggest file.
                 </p>
-                <div className="flex flex-wrap gap-1.5">
+                <ChoiceGroup label="Audio bitrate">
                   {AUDIO_KBPS.map((kbps) => (
                     <Chip key={kbps} mono selected={audioKbps === kbps} onClick={() => setAudioKbps(kbps)}>
                       {kbps}k
                     </Chip>
                   ))}
-                </div>
+                </ChoiceGroup>
               </>
             )}
           </div>

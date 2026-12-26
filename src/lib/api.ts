@@ -32,6 +32,26 @@ export const API_BASE: string = (
 
 const UNREACHABLE = "Can't reach the NexTube server. Check that it is running on port 8080.";
 
+/** What an answer that is not a success means. */
+function failedCall(status: number, text: string): ApiError {
+  let body: { code?: unknown; message?: unknown } | null = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // not JSON: the dev proxy answers like this when the server is down
+  }
+  if (body?.code === 'access_required') {
+    // the site is closed and the code is missing or no longer right: forget it and show the gate
+    clearAccessCode();
+    notifyAccessRequired();
+  }
+  if (typeof body?.code === 'string') {
+    return new ApiError(body.code, typeof body.message === 'string' ? body.message : `Request failed (${status})`, status);
+  }
+  if (status >= 500) return new ApiError('unavailable', UNREACHABLE, status);
+  return new ApiError('error', `Request failed (${status})`, status);
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   const accessCode = getAccessCode();
@@ -49,25 +69,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     throw new ApiError('network', UNREACHABLE, 0);
   }
-  if (!response.ok) {
-    let body: { code?: unknown; message?: unknown } | null = null;
-    try {
-      body = await response.json();
-    } catch {
-      // not JSON: the dev proxy answers like this when the server is down
-    }
-    if (body?.code === 'access_required') {
-      // the site is closed and the code is missing or no longer right: forget it and show the gate
-      clearAccessCode();
-      notifyAccessRequired();
-    }
-    if (typeof body?.code === 'string') {
-      const message = typeof body.message === 'string' ? body.message : `Request failed (${response.status})`;
-      throw new ApiError(body.code, message, response.status);
-    }
-    if (response.status >= 500) throw new ApiError('unavailable', UNREACHABLE, response.status);
-    throw new ApiError('error', `Request failed (${response.status})`, response.status);
-  }
+  if (!response.ok) throw failedCall(response.status, await response.text().catch(() => ''));
   if (response.status === 204) return undefined as T; // nothing to read, for example after a delete
   return (await response.json()) as T;
 }
@@ -89,6 +91,28 @@ export function createJob(payload: CreateJobPayload): Promise<JobDto> {
   return request<JobDto>('/api/jobs', { method: 'POST', body: JSON.stringify(payload) });
 }
 
+/**
+ * Sends a file from this computer. The server answers with a finished job that holds it. Uses XMLHttpRequest
+ * because fetch cannot report how much has been sent. Aborting rejects with an "AbortError".
+ */
+export function uploadFile(file: File, onProgress: (percent: number) => void, signal: AbortSignal): Promise<JobDto> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API_BASE}/api/uploads?name=${encodeURIComponent(file.name)}`);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.setRequestHeader(SESSION_HEADER, getSessionId());
+    const accessCode = getAccessCode();
+    if (accessCode) xhr.setRequestHeader(ACCESS_HEADER, accessCode);
+    xhr.upload.onprogress = (e) => onProgress(e.total > 0 ? (e.loaded / e.total) * 100 : 0);
+    xhr.onload = () =>
+      xhr.status === 201 ? resolve(JSON.parse(xhr.responseText)) : reject(failedCall(xhr.status, xhr.responseText));
+    xhr.onerror = () => reject(new ApiError('network', 'The upload was cut off. Check your connection and try again.', 0));
+    xhr.onabort = () => reject(new DOMException('The upload was cancelled.', 'AbortError'));
+    signal.addEventListener('abort', () => xhr.abort());
+    xhr.send(file);
+  });
+}
+
 export function listJobs(): Promise<JobDto[]> {
   return request<JobDto[]>('/api/jobs');
 }
@@ -100,6 +124,29 @@ export function getJob(id: string): Promise<JobDto> {
 /** The finished files of a job, each with a signed download link, and a link to all of them as a ZIP. */
 export function listJobFiles(id: string): Promise<JobFilesDto> {
   return request<JobFilesDto>(`/api/jobs/${encodeURIComponent(id)}/files`);
+}
+
+/** One video whose transcript holds the phrase. `total` counts every match; `matches` has the first few. */
+export interface TranscriptMatches {
+  jobId: string;
+  videoId: string;
+  title: string;
+  language: string;
+  total: number;
+  matches: { seconds: number; before: string; match: string; after: string }[];
+}
+
+export interface TranscriptSearchResult {
+  /** How many transcripts were read. */
+  searched: number;
+  /** True when there were more transcripts than one search reads. */
+  truncated: boolean;
+  videos: TranscriptMatches[];
+}
+
+/** Looks for a phrase (2 to 100 characters) in every transcript this browser has made. */
+export function searchTranscripts(query: string): Promise<TranscriptSearchResult> {
+  return request<TranscriptSearchResult>(`/api/transcripts/search?q=${encodeURIComponent(query)}`);
 }
 
 /** Deletes a finished job and its files. The server refuses a job that is still running. */
@@ -155,6 +202,11 @@ export interface SystemStatus {
   ffmpegVersion: string | null;
   denoReady: boolean;
   denoVersion: string | null;
+  /** Reads code from the video picture. Optional: only that one setting needs it. */
+  tesseractReady: boolean;
+  tesseractVersion: string | null;
+  /** The largest file that can be uploaded, in bytes; 0 means no limit. */
+  maxUploadBytes: number;
 }
 
 /** Whether the site needs an access code, and whether the one this browser holds is accepted. */

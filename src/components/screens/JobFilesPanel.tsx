@@ -11,6 +11,7 @@ import {
   PREVIEW_LIMIT_BYTES,
   splitByMatches,
 } from '../../lib/preview';
+import { LiveStatus } from '../ui/Primitives';
 
 /** Download links last ten minutes on the server; refresh a little before that. */
 const REFRESH_MS = 8 * 60 * 1000;
@@ -36,6 +37,7 @@ export const JobFilesPanel: React.FC<JobFilesPanelProps> = ({ jobId }) => {
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [copied, setCopied] = useState(false);
   const previewAbort = useRef<AbortController | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const [query, setQuery] = useState('');
   const [current, setCurrent] = useState(0);
   const activeMark = useRef<HTMLElement | null>(null);
@@ -86,6 +88,7 @@ export const JobFilesPanel: React.FC<JobFilesPanelProps> = ({ jobId }) => {
   const closePreview = () => {
     previewAbort.current?.abort();
     setPreview(null);
+    opener.current?.focus(); // back to the file's View button
   };
 
   const copyPreview = async () => {
@@ -123,12 +126,12 @@ export const JobFilesPanel: React.FC<JobFilesPanelProps> = ({ jobId }) => {
   return (
     <div className="mt-2 p-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] space-y-2">
       {state.status === 'loading' && (
-        <p className="text-xs text-[var(--muted)]">Loading files…</p>
+        <p role="status" className="text-xs text-[var(--muted)]">Loading files…</p>
       )}
 
       {state.status === 'error' && (
         <div className="flex items-center justify-between gap-3 text-xs">
-          <span className="text-[var(--error)]">{state.message}</span>
+          <span role="alert" className="text-[var(--error)]">{state.message}</span>
           <button
             type="button"
             onClick={() => {
@@ -175,7 +178,10 @@ export const JobFilesPanel: React.FC<JobFilesPanelProps> = ({ jobId }) => {
                   {isPreviewable(file.name, file.size) && (
                     <button
                       type="button"
-                      onClick={() => openPreview(file)}
+                      onClick={(e) => {
+                        opener.current = e.currentTarget;
+                        openPreview(file);
+                      }}
                       aria-label={`View ${file.name}`}
                       className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline cursor-pointer"
                     >
@@ -184,6 +190,7 @@ export const JobFilesPanel: React.FC<JobFilesPanelProps> = ({ jobId }) => {
                   )}
                   <a
                     href={serverUrl(file.url)}
+                    aria-label={`Download ${file.name}`}
                     className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
                   >
                     <Download className="w-3.5 h-3.5" /> Download
@@ -222,9 +229,12 @@ export const JobFilesPanel: React.FC<JobFilesPanelProps> = ({ jobId }) => {
                   </button>
                 </span>
               </div>
-              <div className="p-3" aria-live="polite">
+              <LiveStatus>
+                {copied ? 'Copied' : preview.status === 'ready' ? `${preview.file.name} is open below` : ''}
+              </LiveStatus>
+              <div className="p-3">
                 {preview.status === 'loading' && <p className="text-xs text-[var(--muted)]">Reading…</p>}
-                {preview.status === 'error' && <p className="text-xs text-[var(--error)]">{preview.message}</p>}
+                {preview.status === 'error' && <p role="alert" className="text-xs text-[var(--error)]">{preview.message}</p>}
                 {preview.status === 'ready' && (
                   <>
                     <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
@@ -266,7 +276,7 @@ export const JobFilesPanel: React.FC<JobFilesPanelProps> = ({ jobId }) => {
                         onClick={() => stepMatch(-1)}
                         disabled={matches.length === 0}
                         aria-label="Previous match"
-                        className="p-1 rounded text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                        className="p-1.5 rounded text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-40 cursor-pointer disabled:cursor-default"
                       >
                         <ChevronUp className="w-3.5 h-3.5" />
                       </button>
@@ -275,7 +285,7 @@ export const JobFilesPanel: React.FC<JobFilesPanelProps> = ({ jobId }) => {
                         onClick={() => stepMatch(1)}
                         disabled={matches.length === 0}
                         aria-label="Next match"
-                        className="p-1 rounded text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                        className="p-1.5 rounded text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-40 cursor-pointer disabled:cursor-default"
                       >
                         <ChevronDown className="w-3.5 h-3.5" />
                       </button>
@@ -293,7 +303,7 @@ export const JobFilesPanel: React.FC<JobFilesPanelProps> = ({ jobId }) => {
                                 className="rounded-sm text-[var(--text)]"
                                 style={{
                                   background: `color-mix(in srgb, var(--accent) ${
-                                    segment.match === activeIndex ? 60 : 25
+                                    segment.match === activeIndex ? 45 : 20
                                   }%, transparent)`,
                                 }}
                               >

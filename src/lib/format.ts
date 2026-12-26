@@ -22,3 +22,26 @@ export function timeLeft(iso: string, now: number = Date.now()): string {
   if (minutes < 60) return `${minutes} min`;
   return `${Math.floor(minutes / 60)} h`;
 }
+
+/** Seconds as a position in a video: {@code 75 -> "1:15"}, {@code 3725 -> "1:02:05"}. */
+export function clock(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = String(total % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
+/** {@code (1, 'job', 'jobs') -> "1 job"}, {@code (3, 'job', 'jobs') -> "3 jobs"}. */
+export function countLabel(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** What to say while a pasted link is read. Errors are left out: their banner is read out by itself. */
+export function inspectStatusText(
+  state: { status: 'idle' | 'loading' | 'error' } | { status: 'ready'; result: { itemCount: number; title: string } },
+): string {
+  if (state.status === 'loading') return 'Reading the link…';
+  if (state.status !== 'ready') return '';
+  return `Found ${countLabel(state.result.itemCount, 'video', 'videos')} in ${state.result.title}`;
+}

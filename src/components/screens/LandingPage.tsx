@@ -13,6 +13,8 @@ import {
   Menu,
   Moon,
   Palette,
+  Pause,
+  Play,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -22,6 +24,7 @@ import {
 } from 'lucide-react';
 import { detectYoutubeUrlType, SAMPLE_PLAYLIST_URL } from '../../data/mockData';
 import { NavRoute, ThemeMode } from '../../types/nextube';
+import { SkipLink } from '../layout/SkipLink';
 import { Logo } from '../ui/Logo';
 import { Button, StatusBadge } from '../ui/Primitives';
 
@@ -66,8 +69,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onDetectAndGo,
   onNavigate,
 }) => {
+  // The moving parts (typed headline, job log) can be paused, and stay still for people who ask for less motion.
+  const [playing, setPlaying] = useState(
+    () => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  );
   const [frameIdx, setFrameIdx] = useState(0);
-  const [visibleLines, setVisibleLines] = useState(1);
+  const [visibleLines, setVisibleLines] = useState(() => (playing ? 1 : JOB_LOG_FRAMES[0].length));
 
   const heroWords = ['Download.', 'Transcribe.', 'Extract.', 'Learn.'];
   const [wordIdx, setWordIdx] = useState(0);
@@ -79,6 +86,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [activeSection, setActiveSection] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const progressRef = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     let frame = 0;
@@ -125,6 +133,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   ];
 
   useEffect(() => {
+    if (!playing) {
+      setTypedText(heroWords[wordIdx]); // never stop in the middle of a word
+      setIsDeleting(false);
+      return;
+    }
     const currentWord = heroWords[wordIdx];
     const delay = isDeleting ? 55 : typedText === currentWord ? 1400 : 95;
 
@@ -142,9 +155,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     }, delay);
 
     return () => clearTimeout(timer);
-  }, [typedText, isDeleting, wordIdx]);
+  }, [playing, typedText, isDeleting, wordIdx]);
 
   useEffect(() => {
+    if (!playing) return;
     const interval = setInterval(() => {
       setVisibleLines((prev) => {
         const max = JOB_LOG_FRAMES[frameIdx].length;
@@ -156,7 +170,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       });
     }, 900);
     return () => clearInterval(interval);
-  }, [frameIdx]);
+  }, [playing, frameIdx]);
+
+  // The phone menu closes on Escape, like the bell.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setMenuOpen(false);
+      menuButton.current?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
 
   const detected = detectYoutubeUrlType(url);
 
@@ -213,6 +239,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)] flex flex-col">
+      <SkipLink />
       {/* Header */}
       <header
         className={`nav-drop fixed inset-x-0 top-0 z-40 border-b transition-[background-color,border-color,box-shadow,backdrop-filter] duration-500 ${
@@ -228,15 +255,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         >
           <button
             type="button"
-            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            onClick={() => window.scrollTo({ top: 0, behavior: playing ? 'smooth' : 'auto' })}
             className="nav-item-in group rounded-xl tn-focus cursor-pointer transition-transform duration-300 hover:-translate-y-px"
             style={{ animationDelay: '120ms' }}
-            aria-label="NexTube home"
+            title="Back to the top"
           >
             <Logo className="[&>svg]:transition-transform [&>svg]:duration-500 group-hover:[&>svg]:rotate-[-8deg] group-hover:[&>svg]:scale-110" />
           </button>
 
-          <nav className="hidden md:flex items-center gap-1 p-1 rounded-full border border-[var(--border)]/70 bg-[var(--bg)]/40 backdrop-blur-md">
+          <nav aria-label="Page sections" className="hidden md:flex items-center gap-1 p-1 rounded-full border border-[var(--border)]/70 bg-[var(--bg)]/40 backdrop-blur-md">
             {navLinks.map((link, i) => (
               <a
                 key={link.id}
@@ -248,22 +275,24 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 {link.label}
               </a>
             ))}
-            <button
-              type="button"
-              onClick={() => onNavigate('design-system')}
-              className="nav-link nav-item-in px-3.5 py-1.5 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              style={{ animationDelay: '340ms' }}
-            >
-              <Palette className="w-3.5 h-3.5" />
-              Design System
-            </button>
+            {import.meta.env.DEV && (
+              <button
+                type="button"
+                onClick={() => onNavigate('design-system')}
+                className="nav-link nav-item-in px-3.5 py-1.5 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                style={{ animationDelay: '340ms' }}
+              >
+                <Palette className="w-3.5 h-3.5" />
+                Design System
+              </button>
+            )}
           </nav>
 
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onToggleTheme}
-              aria-label="Toggle theme"
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
               className="nav-item-in group p-2 rounded-xl border border-[var(--border)] bg-[var(--bg)]/60 text-[var(--muted)] hover:text-[var(--accent)] hover:border-[var(--accent)]/40 transition-colors cursor-pointer tn-focus"
               style={{ animationDelay: '400ms' }}
             >
@@ -277,11 +306,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               className="nav-item-in nav-shimmer group relative overflow-hidden"
               style={{ animationDelay: '520ms' }}
             >
-              <span className="sm:hidden">Open</span>
+              <span className="sm:hidden">
+                Open<span className="sr-only"> App</span>
+              </span>
               <span className="hidden sm:inline">Open App</span>
               <ArrowRight className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-0.5" />
             </Button>
             <button
+              ref={menuButton}
               type="button"
               onClick={() => setMenuOpen((v) => !v)}
               aria-label={menuOpen ? 'Close menu' : 'Open menu'}
@@ -305,8 +337,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </div>
 
-        {/* Mobile menu */}
+        {/* Mobile menu. Closed, it is only squashed flat, so inert keeps the Tab key out of it. */}
         <div
+          inert={!menuOpen}
           className={`md:hidden grid transition-[grid-template-rows,opacity] duration-400 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${
             menuOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
           }`}
@@ -315,7 +348,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="px-4 pb-4 pt-1 space-y-1">
               {[
                 ...navLinks.map((l) => ({ ...l, action: undefined as undefined | (() => void) })),
-                { id: 'design-system', label: 'Design System', action: () => onNavigate('design-system') },
+                ...(import.meta.env.DEV
+                  ? [{ id: 'design-system', label: 'Design System', action: () => onNavigate('design-system') }]
+                  : []),
               ].map((item, i) => (
                 <a
                   key={item.id}
@@ -346,6 +381,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         />
       </header>
 
+      <main id="main" tabIndex={-1}>
       {/* Hero — Full-bleed photo background + Split Interactive Preview */}
       <section className="relative overflow-hidden border-b border-[var(--border)]">
         {/* Background glow: plain CSS (no photo), so the page loads nothing from another site. A theme-aware scrim below keeps the text legible. */}
@@ -373,7 +409,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <div className="max-w-[1180px] mx-auto px-4 sm:px-6 pt-32 pb-12 sm:pt-40 sm:pb-20 lg:pt-48 relative">
           <div className="text-center max-w-3xl mx-auto space-y-5">
             <h1 className="font-serif text-[2.75rem] sm:text-6xl lg:text-[76px] font-bold tracking-[-0.02em] text-[var(--text)] leading-[1.02] min-h-[1.15em]">
-              <span className="text-[var(--text)]">
+              <span className="sr-only">{heroWords.join(' ')}</span>
+              <span aria-hidden="true" className="text-[var(--text)]">
                 {typedText}
               </span>
               <span
@@ -392,16 +429,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 e.preventDefault();
                 onDetectAndGo(url || SAMPLE_PLAYLIST_URL);
               }}
-              className="mt-7 sm:mt-8 max-w-2xl mx-auto tn-card p-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shadow-[0_0_0_1px_var(--border),0_20px_50px_-15px_rgba(var(--accent-rgb),0.18)] focus-within:border-[var(--accent-fill)] focus-within:shadow-[0_0_0_3px_var(--focus-ring)] transition-all"
+              className="mt-7 sm:mt-8 max-w-2xl mx-auto tn-card tn-field-box p-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
             >
               <div className="relative flex-1 flex items-center">
                 <Link2 className="w-4 h-4 text-[var(--muted)] absolute left-3 pointer-events-none" />
                 <input
                   type="text"
+                  aria-label="YouTube link"
                   value={url}
                   onChange={(e) => onUrlChange(e.target.value)}
                   placeholder="Paste a YouTube video, playlist, or @channel URL..."
-                  className="w-full bg-transparent pl-9 pr-24 py-2.5 text-sm font-mono text-[var(--text)] focus:outline-none"
+                  className="w-full bg-transparent pl-9 pr-24 py-2.5 text-sm font-mono text-[var(--text)] placeholder:text-[var(--muted)] tn-focus-parent"
                 />
                 {detected !== 'unknown' && (
                   <span className="absolute right-2">
@@ -424,7 +462,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 onClick={() => onUrlChange(SAMPLE_PLAYLIST_URL)}
                 className="font-mono text-[var(--accent)] hover:underline cursor-pointer"
               >
-                Bro Code Java Playlist (7 videos)
+                Scripting for Artists (Python playlist)
               </button>
               <span>·</span>
               <button
@@ -483,11 +521,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <span className="w-2.5 h-2.5 rounded-full bg-[var(--success)]" />
                 <span className="ml-2 text-xs font-mono text-[var(--muted)] flex items-center gap-1.5">
                   <Terminal className="w-3.5 h-3.5 text-[var(--accent)]" />
-                  Live job log
+                  Example job log
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setPlaying((v) => !v)}
+                  aria-label={playing ? 'Pause the animations' : 'Play the animations'}
+                  title={playing ? 'Pause the animations' : 'Play the animations'}
+                  className="p-1.5 rounded-md text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--elevated)] cursor-pointer"
+                >
+                  {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                </button>
               </div>
               <div className="w-full sm:w-auto overflow-x-auto">
-                <div className="w-max flex items-center gap-1 bg-[var(--bg)] p-1 rounded-lg border border-[var(--border)]">
+                <div role="group" aria-label="Example" className="w-max flex items-center gap-1 bg-[var(--bg)] p-1 rounded-lg border border-[var(--border)]">
                 {[
                   { label: '01. Fetch Playlist', idx: 0 },
                   { label: '02. Extract Code', idx: 1 },
@@ -496,7 +543,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <button
                     key={tab.idx}
                     type="button"
+                    aria-pressed={frameIdx === tab.idx}
                     onClick={() => {
+                      setPlaying(false); // stay on the chosen example
                       setFrameIdx(tab.idx);
                       setVisibleLines(JOB_LOG_FRAMES[tab.idx].length);
                     }}
@@ -666,6 +715,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
+      </main>
+
       {/* Footer */}
       <footer className="mt-auto border-t border-[var(--border)] bg-[var(--surface)]">
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--muted)]">
@@ -676,13 +727,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </span>
           </div>
           <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={() => onNavigate('design-system')}
-              className="hover:text-[var(--text)] cursor-pointer"
-            >
-              Design System
-            </button>
+            {import.meta.env.DEV && (
+              <button
+                type="button"
+                onClick={() => onNavigate('design-system')}
+                className="hover:text-[var(--text)] cursor-pointer"
+              >
+                Design System
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onNavigate('dashboard')}

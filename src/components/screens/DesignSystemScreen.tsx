@@ -1,21 +1,17 @@
 import React, { useState } from 'react';
-import { CaptionsOff, FolderOpen, Info } from 'lucide-react';
+import { CaptionsOff, FolderOpen } from 'lucide-react';
 import { ThemeMode } from '../../types/nextube';
 import { Logo } from '../ui/Logo';
 import {
   Banner,
   Button,
   Chip,
-  CodeBlock,
-  DropZone,
   EmptyState,
-  Modal,
   ProgressBar,
   SegmentedControl,
   SkeletonCard,
   StatusBadge,
   Toggle,
-  Tooltip,
 } from '../ui/Primitives';
 
 interface DesignSystemScreenProps {
@@ -32,7 +28,6 @@ export const DesignSystemScreen: React.FC<DesignSystemScreenProps> = ({
   const [toggleOn, setToggleOn] = useState(true);
   const [seg, setSeg] = useState<'MP4' | 'MP3' | 'MD'>('MP4');
   const [langs, setLangs] = useState<string[]>(['en', 'en-US']);
-  const [confirmOpen, setConfirmOpen] = useState(false);
 
   // Mirrors the values in src/index.css (dark :root / light [data-theme='light']).
   const themeTokens = [
@@ -42,11 +37,11 @@ export const DesignSystemScreen: React.FC<DesignSystemScreenProps> = ({
     { name: 'Border', varName: '--border', dark: '#3A3128', light: '#E3D6C3' },
     { name: 'Text Primary', varName: '--text', dark: '#F2E8DA', light: '#2A2118' },
     { name: 'Muted', varName: '--muted', dark: '#A8998A', light: '#6E5F4E' },
-    { name: 'Lamp Amber (text)', varName: '--accent', dark: '#E8A94A', light: '#93560F' },
+    { name: 'Lamp Amber (text)', varName: '--accent', dark: '#E8A94A', light: '#844C0D' },
     { name: 'Lamp Amber (fill)', varName: '--accent-fill', dark: '#E8A94A', light: '#E8A94A' },
-    { name: 'Sage Stone', varName: '--secondary', dark: '#9DBFB8', light: '#3F6E66' },
-    { name: 'Success', varName: '--success', dark: '#9CCC8F', light: '#3F7A3A' },
-    { name: 'Warning', varName: '--warning', dark: '#F0904F', light: '#B4531F' },
+    { name: 'Sage Stone', varName: '--secondary', dark: '#9DBFB8', light: '#376159' },
+    { name: 'Success', varName: '--success', dark: '#9CCC8F', light: '#326630' },
+    { name: 'Warning', varName: '--warning', dark: '#F0904F', light: '#974217' },
     { name: 'Error', varName: '--error', dark: '#EF7A6E', light: '#B42318' },
   ];
 
@@ -141,20 +136,14 @@ export const DesignSystemScreen: React.FC<DesignSystemScreenProps> = ({
           <Button variant="secondary">Secondary Violet</Button>
           <Button variant="outline">Outline</Button>
           <Button variant="ghost">Ghost</Button>
-          <Button variant="danger" onClick={() => setConfirmOpen(true)}>
-            Open Confirm Modal
-          </Button>
-          <Tooltip label="yt-dlp v2025.02 + ffmpeg 7.1">
-            <span className="inline-flex items-center gap-1 text-xs text-[var(--muted)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 cursor-help">
-              <Info className="w-3.5 h-3.5" /> Hover Tooltip
-            </span>
-          </Tooltip>
+          <Button variant="danger">Danger</Button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-3 border-t border-[var(--border)]">
           <div className="space-y-2">
             <div className="text-xs text-[var(--muted)]">Segmented Control</div>
             <SegmentedControl
+              label="Example"
               value={seg}
               onChange={setSeg}
               options={[
@@ -202,41 +191,16 @@ export const DesignSystemScreen: React.FC<DesignSystemScreenProps> = ({
 
         <div className="space-y-2 pt-3 border-t border-[var(--border)]">
           <div className="text-xs text-[var(--muted)]">Progress Bars</div>
-          <ProgressBar value={72} tone="cyan" />
-          <ProgressBar value={100} tone="success" />
-          <ProgressBar value={45} tone="warning" />
-        </div>
-      </section>
-
-      {/* Code Block & Drop Zone */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="tn-card p-5 space-y-3">
-          <h2 className="text-sm font-mono uppercase tracking-wider text-[var(--accent)]">
-            04. Code Block (JetBrains Mono)
-          </h2>
-          <CodeBlock
-            fileName="HelloNexTube.java"
-            language="Java"
-            code={`public class HelloNexTube {\n    public static void main(String[] args) {\n        System.out.println("Learn offline.");\n    }\n}`}
-          />
-        </div>
-        <div className="tn-card p-5 space-y-3">
-          <h2 className="text-sm font-mono uppercase tracking-wider text-[var(--accent)]">
-            05. Drag-and-Drop Zone
-          </h2>
-          <DropZone
-            title="Drop video or audio file to transcode"
-            subtitle="Or click to load a sample lecture"
-            acceptLabel="MP4, WebM, MP3, M4A"
-            onSelectFile={(f) => onToast('File dropped', f)}
-          />
+          <ProgressBar label="Example" value={72} tone="cyan" />
+          <ProgressBar label="Example" value={100} tone="success" />
+          <ProgressBar label="Example" value={45} tone="warning" />
         </div>
       </section>
 
       {/* States: Banners, Empty, Skeletons */}
       <section className="tn-card p-5 space-y-4">
         <h2 className="text-sm font-mono uppercase tracking-wider text-[var(--accent)]">
-          06. System States (Banners, Empty, Skeletons)
+          04. System States (Banners, Empty, Skeletons)
         </h2>
         <Banner
           tone="warning"
@@ -262,28 +226,6 @@ export const DesignSystemScreen: React.FC<DesignSystemScreenProps> = ({
           <SkeletonCard />
         </div>
       </section>
-
-      <Modal
-        open={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
-        title="Confirm Deletion"
-        subtitle="This will permanently remove the MP4 and extracted files from your Library."
-      >
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="ghost" onClick={() => setConfirmOpen(false)}>
-            Cancel
-          </Button>
-          <Button
-            variant="danger"
-            onClick={() => {
-              setConfirmOpen(false);
-              onToast('Item deleted', 'Removed from your Library');
-            }}
-          >
-            Delete File
-          </Button>
-        </div>
-      </Modal>
     </div>
   );
 };

@@ -14,4 +14,4 @@ export function detectYoutubeUrlType(url: string): DetectedUrlType {
 }
 
 export const SAMPLE_PLAYLIST_URL =
-  'https://www.youtube.com/playlist?list=PLZPZq0r_RZOMhCAyywfnYLlrjiVOkdAI1';
+  'https://www.youtube.com/playlist?list=PLa1F2ddGya_8acrgoQr1fTeIuQtkSd6BW';

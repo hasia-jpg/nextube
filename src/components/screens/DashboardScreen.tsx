@@ -184,7 +184,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           {activeJobs.length === 0 ? (
             <div className="p-6 text-center rounded-xl bg-[var(--bg)] border border-[var(--border)]">
               <CheckCircle2 className="w-6 h-6 text-[var(--success)] mx-auto mb-2" />
-              <p className="text-sm font-medium">All jobs completed</p>
+              <p className="text-sm font-medium">Nothing is running</p>
               <p className="text-xs text-[var(--muted)] mt-0.5">
                 Paste a YouTube link above to start a new download.
               </p>
@@ -200,7 +200,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     <div className="min-w-0">
                       <div className="text-sm font-medium truncate">{job.title}</div>
                       <div className="text-xs font-mono text-[var(--muted)] mt-0.5">
-                        {job.formatLabel} · {job.speed} · ETA {job.eta}
+                        {[job.formatLabel, job.speed, job.eta && `ETA ${job.eta}`].filter(Boolean).join(' · ')}
                       </div>
                     </div>
                     <StatusBadge
@@ -218,6 +218,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   </div>
                   <div className="flex items-center gap-3">
                     <ProgressBar
+                      label={`Progress of ${job.title}`}
                       value={job.progress}
                       tone={job.state === 'paused' ? 'warning' : 'cyan'}
                       height="sm"

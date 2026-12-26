@@ -18,11 +18,14 @@ import {
   uploadCookies,
 } from '../../lib/api';
 import { timeLeft } from '../../lib/format';
+import { browserNotifications, NotifySupport, setBrowserNotifications } from '../../lib/notices';
 import {
   Button,
   Chip,
+  ChoiceGroup,
   SegmentedControl,
   StatusBadge,
+  Toggle,
 } from '../ui/Primitives';
 import {
   AUDIO_CHOICES,
@@ -47,7 +50,7 @@ import {
 interface SettingsScreenProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
-  onToast: (title: string, description?: string) => void;
+  onToast: (title: string, description?: string, variant?: 'success' | 'error') => void;
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
@@ -60,6 +63,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [subLangs, setSubLangs] = useState<string[]>(() => getDefaultSubtitleLanguages());
   const [transcriptFormats, setTranscriptFormats] = useState<string[]>(() => getDefaultTranscriptFormats());
   const [prefLangs, setPrefLangs] = useState<string[]>(() => getPreferredLanguages());
+  const [notify, setNotify] = useState<NotifySupport>(() => browserNotifications());
   const [cookies, setCookies] = useState<CookiesStatus | null>(null);
   const [cookiesBusy, setCookiesBusy] = useState(false);
   const [cookiesUnknown, setCookiesUnknown] = useState(false);
@@ -85,7 +89,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const handleCookieFile = async (file: File | undefined) => {
     if (!file) return;
     if (file.size > MAX_COOKIES_BYTES) {
-      onToast('File too large', `A cookies.txt is normally well under ${MAX_COOKIES_BYTES / 1024} KB.`);
+      onToast('File too large', `A cookies.txt is normally well under ${MAX_COOKIES_BYTES / 1024} KB.`, 'error');
       return;
     }
     setCookiesBusy(true);
@@ -96,7 +100,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       const dropped = status.ignored ? ` ${status.ignored} other line(s) were left out.` : '';
       onToast('cookies.txt saved', `${status.count} YouTube/Google cookies kept.${dropped}`);
     } catch (error) {
-      onToast('Could not use that file', failureText(error));
+      onToast('Could not use that file', failureText(error), 'error');
     } finally {
       setCookiesBusy(false);
     }
@@ -109,7 +113,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       setCookies({ present: false, count: null, savedAt: null, expiresAt: null, ignored: null });
       onToast('Cookies deleted', 'Your cookies.txt was removed from the server');
     } catch (error) {
-      onToast('Could not delete the cookies', failureText(error));
+      onToast('Could not delete the cookies', failureText(error), 'error');
     } finally {
       setCookiesBusy(false);
     }
@@ -129,13 +133,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       {/* Appearance */}
       <div className="tn-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="text-sm font-semibold">Appearance</div>
+          <h2 className="text-sm font-semibold">Appearance</h2>
           <div className="text-xs text-[var(--muted)]">
             No account needed. Your theme is kept in this browser only.
           </div>
         </div>
         <SegmentedControl
           size="sm"
+          label="Theme"
           value={theme}
           onChange={() => onToggleTheme()}
           options={[
@@ -143,6 +148,27 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             { label: 'Light', value: 'light' },
           ]}
         />
+      </div>
+
+      {/* Notifications */}
+      <div className="tn-card p-5">
+        {notify === 'unsupported' || notify === 'blocked' ? (
+          <>
+            <h2 className="text-sm font-semibold">Browser notifications</h2>
+            <div className="text-xs text-[var(--muted)]">
+              {notify === 'blocked'
+                ? "Your browser blocks notifications from this site. Allow them in the browser's site settings, then reload this page."
+                : 'This browser cannot show notifications here. Finished jobs are still listed under the bell.'}
+            </div>
+          </>
+        ) : (
+          <Toggle
+            label="Browser notifications"
+            description="Tells you when a job finishes or fails while you are in another tab. Nextube must stay open."
+            checked={notify === 'on'}
+            onChange={(on) => void setBrowserNotifications(on).then(setNotify)}
+          />
+        )}
       </div>
 
       {/* Default Output & Quality */}
@@ -153,9 +179,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </p>
         <div className="grid grid-cols-1 gap-4">
           <div>
-            <label className="text-xs text-[var(--muted)] block mb-1.5">Default Video Quality</label>
+            <span className="text-xs text-[var(--muted)] block mb-1.5">Default Video Quality</span>
             <SegmentedControl
               size="sm"
+              label="Default video quality"
               value={defaultQuality}
               onChange={(quality) => {
                 if (!isVideoQuality(quality)) return;
@@ -171,10 +198,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           </div>
         </div>
         <div>
-          <label className="text-xs text-[var(--muted)] block mb-1.5">
+          <span className="text-xs text-[var(--muted)] block mb-1.5">
             Preferred Transcript Languages
-          </label>
-          <div className="flex flex-wrap gap-1.5">
+          </span>
+          <ChoiceGroup label="Preferred transcript languages">
             {['en', 'en-US', 'es', 'de', 'fr', 'ja'].map((lang) => (
               <Chip
                 key={lang}
@@ -192,11 +219,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 {lang}
               </Chip>
             ))}
-          </div>
+          </ChoiceGroup>
         </div>
         <div>
-          <label className="text-xs text-[var(--muted)] block mb-1.5">Default Audio</label>
+          <span className="text-xs text-[var(--muted)] block mb-1.5">Default Audio</span>
           <SegmentedControl
+            label="Default audio"
             value={audioChoice}
             onChange={(choice) => {
               if (!isAudioChoice(choice)) return;
@@ -207,8 +235,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           />
         </div>
         <div>
-          <label className="text-xs text-[var(--muted)] block mb-1.5">Default Subtitle Languages (downloads)</label>
-          <div className="flex flex-wrap gap-1.5">
+          <span className="text-xs text-[var(--muted)] block mb-1.5">Default Subtitle Languages (downloads)</span>
+          <ChoiceGroup label="Default subtitle languages">
             {SUBTITLE_LANGUAGE_OPTIONS.map((lang) => (
               <Chip
                 key={lang}
@@ -224,11 +252,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 {lang}
               </Chip>
             ))}
-          </div>
+          </ChoiceGroup>
         </div>
         <div>
-          <label className="text-xs text-[var(--muted)] block mb-1.5">Default Transcript Formats</label>
-          <div className="flex flex-wrap gap-1.5">
+          <span className="text-xs text-[var(--muted)] block mb-1.5">Default Transcript Formats</span>
+          <ChoiceGroup label="Default transcript formats">
             {TRANSCRIPT_FORMAT_OPTIONS.map((format) => (
               <Chip
                 key={format}
@@ -246,7 +274,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 {format}
               </Chip>
             ))}
-          </div>
+          </ChoiceGroup>
         </div>
       </div>
 
@@ -334,12 +362,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             Could not reach the Nextube server, so tool status is unknown.
           </p>
         )}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {(
             [
               ['yt-dlp', system.phase === 'ready' ? system.status.ytDlpReady : null, system.phase === 'ready' ? system.status.ytDlpVersion : null],
               ['ffmpeg', system.phase === 'ready' ? system.status.ffmpegReady : null, system.phase === 'ready' ? system.status.ffmpegVersion : null],
               ['Deno', system.phase === 'ready' ? system.status.denoReady : null, system.phase === 'ready' ? system.status.denoVersion : null],
+              ['Tesseract', system.phase === 'ready' ? system.status.tesseractReady : null, system.phase === 'ready' ? system.status.tesseractVersion : null],
             ] as const
           ).map(([name, ready, version]) => (
             <div
@@ -353,8 +382,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   {ready ? `v${version}` : '--'}
                 </div>
               </div>
-              <StatusBadge tone={ready ? 'success' : ready === false ? 'error' : 'neutral'}>
-                {ready ? 'Ready' : ready === false ? 'Missing' : 'Checking'}
+              {/* only Tesseract is optional: without it, code cannot be read from the picture */}
+              <StatusBadge tone={ready ? 'success' : ready === false && name !== 'Tesseract' ? 'error' : 'neutral'}>
+                {ready ? 'Ready' : ready === null ? 'Checking' : name === 'Tesseract' ? 'Optional' : 'Missing'}
               </StatusBadge>
             </div>
           ))}

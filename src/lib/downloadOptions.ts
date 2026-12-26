@@ -34,9 +34,6 @@ export function speedLimitFromLabel(label: string): string | undefined {
 /**
  * Turns the screen's controls into the options the server expects. Anything left at its default is
  * left out, so the server's own defaults apply.
- *
- * "Embed cover art" has no option of its own on the server: cover art is embedded together with the
- * tags, so either toggle switches on `embedTags`.
  */
 export function buildDownloadOptions(form: DownloadFormState): DownloadOptionsPayload {
   const options: DownloadOptionsPayload = {
@@ -46,7 +43,8 @@ export function buildDownloadOptions(form: DownloadFormState): DownloadOptionsPa
     subtitleLangs: form.audioOnly === 'Off' ? form.subLangs : [],
     includeAutoSubs: form.subMode === 'auto',
     embedChapters: form.embedChapters,
-    embedTags: form.embedTags || form.embedCover,
+    embedTags: form.embedTags,
+    embedCover: form.embedCover,
     retryPasses: parseInt(form.retryPasses, 10) || 3,
     skipDownloaded: form.skipDownloaded,
     includeShorts: form.includeShorts,
